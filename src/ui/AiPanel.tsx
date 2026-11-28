@@ -3,6 +3,7 @@ import { useApp } from "@/app/store";
 import { AI_PRESETS, aiConfigured, loadAiConfig, saveAiConfig, type AiConfig } from "@/ai/config";
 import { buildFromMermaid, generateDiagram } from "@/ai/diagram";
 import { looksLikeMermaid } from "@/ai/mermaid";
+import { applyCaPath, loadCaPath, pickCaFile, saveCaPath } from "@/workspace/tls";
 
 const EXAMPLES = [
   "User login flow with 2FA and error handling",
@@ -22,9 +23,15 @@ export function AiPanel() {
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const [showSettings, setShowSettings] = useState(false);
+  const [caPath, setCaPath] = useState(loadCaPath);
   const promptRef = useRef<HTMLTextAreaElement>(null);
 
   const configured = aiConfigured(cfg);
+
+  // Hand the saved private-CA setting to the native layer on startup.
+  useEffect(() => {
+    void applyCaPath();
+  }, []);
 
   useEffect(() => {
     if (open) {
@@ -41,6 +48,19 @@ export function AiPanel() {
     const next = { ...cfg, ...patch };
     setCfg(next);
     saveAiConfig(next);
+  };
+
+  const chooseCa = async () => {
+    const path = await pickCaFile().catch(() => null);
+    if (path) {
+      saveCaPath(path);
+      setCaPath(path);
+    }
+  };
+
+  const clearCa = () => {
+    saveCaPath("");
+    setCaPath("");
   };
 
   const run = async () => {
@@ -185,8 +205,31 @@ export function AiPanel() {
                 placeholder="Blank for local models"
               />
             </label>
+            <div className="ai-field">
+              <span>Private CA (optional)</span>
+              <div className="ai-ca">
+                <input
+                  value={caPath}
+                  readOnly
+                  spellCheck={false}
+                  placeholder="None — uses the macOS Keychain"
+                  title={caPath}
+                />
+                <button type="button" onClick={() => void chooseCa()}>
+                  Choose…
+                </button>
+                {caPath && (
+                  <button type="button" onClick={clearCa}>
+                    Clear
+                  </button>
+                )}
+              </div>
+            </div>
             <p className="ai-note">
-              Stored locally on this machine. Sent only to the endpoint above.
+              Stored locally on this machine. Sent only to the endpoint above. For
+              “UnknownIssuer” errors, either install your company CA in Keychain Access
+              (set to Always Trust) or choose its certificate file here. Also applies to
+              Confluence.
             </p>
           </div>
         )}

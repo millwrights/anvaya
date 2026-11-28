@@ -21,6 +21,8 @@ export const native = {
   deleteFile: (path: string) => invoke<void>("delete_file", { path }),
   listFiles: (dir: string, ext: string) =>
     invoke<string[]>("list_files", { dir, ext }),
+  /** Trust this PEM certificate file for native HTTPS requests (null clears it). */
+  setExtraCa: (path: string | null) => invoke<void>("set_extra_ca", { path }),
   /** POST a JSON body to an AI endpoint through the native layer (no CORS). */
   aiComplete: (url: string, headers: Record<string, string>, body: string) =>
     invoke<string>("ai_complete", { url, headers, body }),

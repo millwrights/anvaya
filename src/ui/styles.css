@@ -1427,6 +1427,17 @@ kbd {
 .export-bg span {
   flex: 1;
 }
+.ai-ca {
+  display: flex;
+  gap: 6px;
+}
+.ai-ca input {
+  flex: 1;
+  min-width: 0;
+}
+.ai-ca button {
+  flex-shrink: 0;
+}
 .export-bg button {
   padding: 3px 10px;
   border-radius: 6px;

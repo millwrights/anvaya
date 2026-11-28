@@ -8,6 +8,52 @@
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+
+/// Optional CA certificate file (PEM) the user chose for private endpoints.
+static EXTRA_CA: Mutex<Option<String>> = Mutex::new(None);
+
+/// HTTP agent for every native request. It trusts the public web roots, the OS
+/// trust store (macOS Keychain, where company/private CAs are installed), and the
+/// user's optional CA file. Without this, private-CA endpoints fail with
+/// "UnknownIssuer".
+fn tls_agent() -> Result<ureq::Agent, String> {
+    use rustls::pki_types::pem::PemObject;
+    use rustls::pki_types::CertificateDer;
+
+    let mut roots = rustls::RootCertStore::empty();
+    roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+    for cert in rustls_native_certs::load_native_certs().certs {
+        let _ = roots.add(cert);
+    }
+    let custom = EXTRA_CA.lock().map_err(|e| e.to_string())?.clone();
+    if let Some(path) = custom {
+        let pem = fs::read(&path).map_err(|e| format!("CA certificate {path}: {e}"))?;
+        for cert in CertificateDer::pem_slice_iter(&pem) {
+            let cert = cert.map_err(|e| format!("CA certificate {path}: {e}"))?;
+            roots
+                .add(cert)
+                .map_err(|e| format!("CA certificate {path}: {e}"))?;
+        }
+    }
+    // Pick the ring crypto provider explicitly: more than one is compiled in, so
+    // rustls can't choose a process default on its own.
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let config = rustls::ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .map_err(|e| e.to_string())?
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+    Ok(ureq::AgentBuilder::new().tls_config(Arc::new(config)).build())
+}
+
+/// Set the private CA file used for all native HTTPS requests (empty clears it).
+#[tauri::command]
+fn set_extra_ca(path: Option<String>) -> Result<(), String> {
+    let p = path.map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+    *EXTRA_CA.lock().map_err(|e| e.to_string())? = p;
+    Ok(())
+}
 
 /// Create the standard workspace folder layout at `root`.
 fn scaffold(root: &Path) -> Result<(), String> {
@@ -104,7 +150,8 @@ async fn ai_complete(
     body: String,
 ) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let mut req = ureq::post(&url).set("content-type", "application/json");
+        let agent = tls_agent()?;
+        let mut req = agent.post(&url).set("content-type", "application/json");
         for (k, v) in &headers {
             req = req.set(k, v);
         }
@@ -138,11 +185,12 @@ async fn http_request(
     body: Option<String>,
 ) -> Result<HttpResponse, String> {
     tauri::async_runtime::spawn_blocking(move || {
+        let agent = tls_agent()?;
         let mut req = match method.to_uppercase().as_str() {
-            "GET" => ureq::get(&url),
-            "POST" => ureq::post(&url),
-            "PUT" => ureq::put(&url),
-            "DELETE" => ureq::delete(&url),
+            "GET" => agent.get(&url),
+            "POST" => agent.post(&url),
+            "PUT" => agent.put(&url),
+            "DELETE" => agent.delete(&url),
             m => return Err(format!("unsupported method: {m}")),
         };
         for (k, v) in &headers {
@@ -196,7 +244,9 @@ async fn http_upload(
         payload.extend_from_slice(&data);
         payload.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
 
-        let mut req = ureq::post(&url)
+        let agent = tls_agent()?;
+        let mut req = agent
+            .post(&url)
             .set("Content-Type", &format!("multipart/form-data; boundary={boundary}"));
         for (k, v) in &headers {
             req = req.set(k, v);
@@ -287,6 +337,7 @@ pub fn run() {
             read_text,
             write_text,
             write_bytes,
+            set_extra_ca,
             delete_file,
             list_files,
             git_log,
