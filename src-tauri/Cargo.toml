@@ -1,6 +1,6 @@
 [package]
 name = "anvaya"
-version = "9.0.0"
+version = "9.0.1"
 description = "Anvaya — visual thinking, unified."
 authors = ["Anvaya"]
 edition = "2021"
