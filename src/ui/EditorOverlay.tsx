@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { CanvasEngine } from "@/canvas/CanvasEngine";
 import { commands, doc } from "@/app/session";
-import { fontStack, readableText, resolveStyle } from "@/document/theme";
+import { fontStack, readableText, resolveStyle, theme } from "@/document/theme";
+import { ICON_GLYPH } from "@/document/icons";
 
 interface Props {
   getEngine: () => CanvasEngine | null;
@@ -73,10 +74,29 @@ export function EditorOverlay({ getEngine, registerOpen }: Props) {
   const engine = getEngine();
   if (!editingId || !engine) return null;
   const node = doc.getNode(editingId);
-  const rect = engine.nodeScreenRect(editingId);
-  if (!node || !rect) return null;
+  const full = engine.nodeScreenRect(editingId);
+  if (!node || !full) return null;
+
+  // An icon's text is its caption under the glyph, so edit exactly that area, in the
+  // caption's colour. Other shapes are edited over the whole shape.
+  const isIcon = node.shape === "icon";
+  const space = node.tagSpace ?? 0;
+  const glyph = isIcon
+    ? Math.max(16, Math.min(node.w, ICON_GLYPH, node.h - space - ICON_GLYPH * 0.25))
+    : 0;
+  const k = full.w / node.w;
+  const rect = isIcon
+    ? {
+        x: full.x,
+        y: full.y + (glyph + 4) * k,
+        w: full.w,
+        h: Math.max(18, node.h - space - glyph - 4) * k,
+      }
+    : full;
 
   const s = resolveStyle(node.shape, node.style);
+  const textColor = isIcon ? theme.text : readableText(s.textColor, s.fill);
+  const textSize = isIcon ? 13 : s.fontSize;
 
   const close = () => {
     engine.setEditingId(null);
@@ -101,9 +121,9 @@ export function EditorOverlay({ getEngine, registerOpen }: Props) {
         suppressContentEditableWarning
         spellCheck={false}
         style={{
-          fontSize: s.fontSize * engine.camera.zoom,
-          color: readableText(s.textColor, s.fill),
-          caretColor: readableText(s.textColor, s.fill),
+          fontSize: textSize * engine.camera.zoom,
+          color: textColor,
+          caretColor: textColor,
           fontFamily: fontStack(s.fontFamily),
           fontWeight: s.bold ? 700 : 500,
           fontStyle: s.italic ? "italic" : "normal",

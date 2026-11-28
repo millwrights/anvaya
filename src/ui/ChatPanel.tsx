@@ -4,6 +4,9 @@ import { AI_PRESETS, aiConfigured, loadAiConfig, saveAiConfig, type AiConfig } f
 import { buildFromMermaid, generateDiagram } from "@/ai/diagram";
 import { requestChange } from "@/ai/modify";
 import { applyOps, type ApplyResult } from "@/ai/ops";
+
+// Development only: lets the browser test harness run the same change path the chat uses.
+if (import.meta.env.DEV) (window as unknown as Record<string, unknown>).anvayaApplyOps = applyOps;
 import { looksLikeMermaid } from "@/ai/mermaid";
 import {
   loadChat,

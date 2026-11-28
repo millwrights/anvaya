@@ -11,8 +11,18 @@ import { ALLOWED } from "./diagram";
 import { fitBox } from "@/document/textfit";
 
 export type Op =
-  | { op: "add_node"; ref: string; label: string; shape?: string; icon?: string; frame?: string }
-  | { op: "update_node"; id: string; label?: string; shape?: string; frame?: string }
+  | {
+      op: "add_node";
+      ref: string;
+      label: string;
+      shape?: string;
+      icon?: string;
+      frame?: string;
+      place?: "top";
+      fontSize?: number;
+      bold?: boolean;
+    }
+  | { op: "update_node"; id: string; label?: string; shape?: string; frame?: string; fontSize?: number; bold?: boolean }
   | { op: "add_frame"; ref: string; label: string }
   | { op: "remove_node"; id: string }
   | { op: "add_edge"; from: string; to: string; label?: string }
@@ -39,6 +49,22 @@ export interface ApplyResult {
 
 const str = (v: unknown, max: number): string | undefined =>
   typeof v === "string" ? v.slice(0, max) : undefined;
+
+/** Shapes the model may name: the box shapes plus "text" (a label with no box, for headings). */
+const SHAPES: string[] = [...(ALLOWED as string[]), "text"];
+/** Space between a shape placed "top" and the content beneath it. */
+const TOP_GAP = 40;
+const num = (v: unknown): number | undefined =>
+  typeof v === "number" && Number.isFinite(v) ? Math.max(8, Math.min(96, Math.round(v))) : undefined;
+const bool = (v: unknown): boolean | undefined => (typeof v === "boolean" ? v : undefined);
+
+/** The text style an operation asks for (font size in points, bold), if any. */
+function styleOf(op: { fontSize?: number; bold?: boolean }): Partial<SceneNode["style"]> {
+  const s: Partial<SceneNode["style"]> = {};
+  if (op.fontSize !== undefined) s.fontSize = op.fontSize;
+  if (op.bold !== undefined) s.bold = op.bold;
+  return s;
+}
 
 /** Pull the JSON object out of a model reply (tolerates code fences and stray text). */
 function extractObject(text: string): unknown {
@@ -70,9 +96,12 @@ function normalizeOp(raw: unknown, skipped: string[]): Op | null {
         op: "add_node",
         ref,
         label,
-        shape: shape && (ALLOWED as string[]).includes(shape) ? shape : undefined,
+        shape: shape && SHAPES.includes(shape) ? shape : undefined,
         icon: str(o.icon, 80),
         frame: str(o.frame, 40),
+        place: o.place === "top" ? "top" : undefined,
+        fontSize: num(o.fontSize),
+        bold: bool(o.bold),
       };
     }
     case "add_frame": {
@@ -88,8 +117,10 @@ function normalizeOp(raw: unknown, skipped: string[]): Op | null {
         op: "update_node",
         id,
         label: str(o.label, 200),
-        shape: shape && (ALLOWED as string[]).includes(shape) ? shape : undefined,
+        shape: shape && SHAPES.includes(shape) ? shape : undefined,
         frame: str(o.frame, 80),
+        fontSize: num(o.fontSize),
+        bold: bool(o.bold),
       };
     }
     case "remove_node":
@@ -307,10 +338,22 @@ export function applyOps(
   for (const op of ops) {
     if (op.op === "add_node" && !sizes.has(op.ref)) {
       const icon = op.icon ? ICON_BY_KEY.get(op.icon) : undefined;
-      sizes.set(op.ref, icon ? iconNodeSize(op.label) : (fitBox((op.shape ?? "rounded") as NodeShape, {}, op.label) ?? { w: 150, h: 64 }));
+      sizes.set(op.ref, icon ? iconNodeSize(op.label) : (fitBox((op.shape ?? "rounded") as NodeShape, styleOf(op), op.label) ?? { w: 150, h: 64 }));
     }
   }
   const plan = planNewPositions(ops, sizes, { x: baseX, top: baseTop });
+  // "place": "top" (titles, headings) goes centred above everything already on the canvas.
+  if (bounds) {
+    for (const op of ops) {
+      if (op.op !== "add_node" || op.place !== "top") continue;
+      const s = sizes.get(op.ref);
+      if (!s) continue;
+      plan.set(op.ref, {
+        x: (bounds.minX + bounds.maxX) / 2 - s.w / 2,
+        y: bounds.minY - s.h - TOP_GAP,
+      });
+    }
+  }
 
   const resolve = (id: string): string | null => {
     if (refs.has(id)) return refs.get(id)!;
@@ -347,6 +390,13 @@ export function applyOps(
           const node: SceneNode = icon
             ? commands.createIcon(icon.svg, cx, cy, ICON_GLYPH, icon.mono ? iconTint(icon) : undefined, op.label)
             : commands.createNode({ shape: (op.shape ?? "rounded") as NodeShape, x: cx, y: cy, text: op.label });
+          const patch = icon ? {} : styleOf(op);
+          if (Object.keys(patch).length) {
+            // Apply the requested text style, then resize the box to fit it, keeping its centre.
+            commands.updateNodesStyle([node.id], patch);
+            const fit = fitBox(node.shape, { ...node.style, ...patch }, op.label);
+            if (fit) doc.updateNode(node.id, { w: fit.w, h: fit.h, x: Math.round(cx - fit.w / 2), y: Math.round(cy - fit.h / 2) });
+          }
           if (op.frame) {
             const fid = frameOf(op.frame);
             if (fid) doc.updateNode(node.id, { frameId: fid });
@@ -385,6 +435,14 @@ export function applyOps(
           }
           if (op.label !== undefined) commands.setText(id, op.label);
           if (op.shape && !n.src) commands.updateNodes([id], { shape: op.shape as NodeShape });
+          const patch = n.src ? {} : styleOf(op);
+          if (Object.keys(patch).length) {
+            commands.updateNodesStyle([id], patch);
+            const cur = doc.getNode(id)!;
+            const fit = fitBox(cur.shape, cur.style, cur.text || "");
+            // Grow only: a box the user sized by hand keeps its size.
+            if (fit) doc.updateNode(id, { w: Math.max(cur.w, fit.w), h: Math.max(cur.h, fit.h) });
+          }
           result.updated++;
           result.changes.push(
             op.label !== undefined && op.label !== before ? `Renamed “${before}” → “${op.label}”` : `Updated “${before}”`,

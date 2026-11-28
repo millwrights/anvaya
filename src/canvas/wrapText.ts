@@ -54,3 +54,11 @@ export function fitLine(text: string, maxWidth: number, font: string): string {
   while (out.length > 1 && c.measureText(out + "…").width > maxWidth) out = out.slice(0, -1);
   return out + "…";
 }
+
+/** Width of `text` drawn with `font`, in diagram units. */
+export function measureText(text: string, font: string): number {
+  const c = measurer();
+  if (!c) return text.length * 6;
+  c.font = font;
+  return c.measureText(text).width;
+}

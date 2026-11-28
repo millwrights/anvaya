@@ -32,13 +32,17 @@ import { Camera, type Point } from "@/render/camera";
 import { labelSpot, type Box } from "@/canvas/labelSpot";
 import { wrapLines } from "@/canvas/wrapText";
 import { resolveSpacing } from "@/canvas/spacing";
-import { tagPairs, TAG_FONT, TAG_LINE, TAG_PAD_TOP } from "@/document/tags";
-import { fitLine } from "@/canvas/wrapText";
+import { tagPairs, TAG_CHIP_GAP, TAG_CHIP_PAD, TAG_FAMILY, TAG_FONT, TAG_KEY_FONT, TAG_LINE, TAG_PAD_TOP, TAG_VALUE_FONT } from "@/document/tags";
+import { fitLine, measureText } from "@/canvas/wrapText";
 import { arrangeGrouped } from "@/canvas/arrange";
 
 // The marker/handwriting font stack used for SketchNotes mode (matches the
 // "marker" key in theme.ts FONT_FAMILIES).
-const SKETCH_FONT = "'Marker Felt', 'Comic Sans MS', 'Segoe Print', cursive";
+/** How far an infographic/sketch card is drawn outside an icon's box. */
+const CARD_OUTSET = 8;
+/** Space between a title and the diagram beneath it. */
+const TITLE_GAP = 40;
+const SKETCH_FONT ="'Marker Felt', 'Comic Sans MS', 'Segoe Print', cursive";
 
 /** Order-independent key for a pair of node ids. */
 function pairKey(a: string, b: string): string {
@@ -333,11 +337,18 @@ export class CanvasEngine {
       const cx = n.x + n.w / 2, cy = n.y + n.h / 2;
       return backdrops.some((f) => cx >= f.x && cx <= f.x + f.w && cy >= f.y && cy <= f.y + f.h);
     };
-    const nodes = all.filter(
+    const allNodes = all.filter(
       (n) => n.shape !== "frame" && !n.locked && !n.layoutId && !insideBackdrop(n),
     );
+    // A title is a label-only shape with no connections. It is not part of the
+    // tiers: it sits centred above the arranged diagram instead.
+    const connected = new Set(this.doc.allEdges().flatMap((e) => [e.source, e.target]));
+    const titles = allNodes.filter((n) => n.shape === "text" && !n.src && !n.frameId && !connected.has(n.id));
+    const titleIds = new Set(titles.map((t) => t.id));
+    const nodes = allNodes.filter((n) => !titleIds.has(n.id));
     if (nodes.length === 0) return { moved: 0, mindmap: false };
     const ids = new Set(nodes.map((n) => n.id));
+    const nodeById = new Map(nodes.map((n) => [n.id, n]));
     // Anchor on the top-left of everything that gets arranged, including the containers
     // around them, so a second run lands in the same place.
     const boxes = [
@@ -380,6 +391,24 @@ export class CanvasEngine {
           this.doc.updateNode(fid, { x: box.x, y: box.y, w: box.w, h: box.h });
         }
       });
+      // Titles go centred above everything just arranged (containers included).
+      if (titles.length) {
+        const tops = [
+          ...[...next.nodes.entries()].map(([id, p]) => ({ x: p.x, y: p.y, w: nodeById.get(id)!.w })),
+          ...[...next.containers.values()].map((b) => ({ x: b.x, y: b.y, w: b.w })),
+        ];
+        const minX = Math.min(...tops.map((b) => b.x));
+        const maxX = Math.max(...tops.map((b) => b.x + b.w));
+        const minY = Math.min(...tops.map((b) => b.y));
+        for (const t of titles) {
+          const x = Math.round((minX + maxX) / 2 - t.w / 2);
+          const y = Math.round(minY - t.h - TITLE_GAP);
+          if (t.x !== x || t.y !== y) {
+            this.doc.updateNode(t.id, { x, y });
+            moved++;
+          }
+        }
+      }
     });
     this.markScene();
     return { moved, mindmap: false };
@@ -1064,7 +1093,7 @@ export class CanvasEngine {
       const uri = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(colored);
       const caption = n.text.trim();
       // Same knockout as the canvas: lines pass beneath the icon and its caption.
-      const kp = caption && this.renderStyle() !== "clean" ? 10 : 2;
+      const kp = caption && this.renderStyle() !== "clean" ? CARD_OUTSET : 2;
       const knock = `<rect x="${n.x - kp}" y="${n.y - kp}" width="${n.w + kp * 2}" height="${n.h + kp * 2}" rx="8" fill="${hex(theme.canvasBg)}"/>`;
       if (!caption) {
         return knock + `<image href="${esc(uri)}" x="${n.x}" y="${n.y}" width="${n.w}" height="${n.h}"/>`;
@@ -1275,14 +1304,50 @@ export class CanvasEngine {
     }
   }
 
-  /** Tags inside the bottom of a shape, one line each (only when Show tags is on). */
+  /**
+   * Tag chips for a shape: a rounded pill per tag, "key  value", centred in the bottom
+   * band. Shared by the canvas and the SVG export so both show the same layout.
+   */
+  private tagChips(n: SceneNode): { key: string; value: string; x: number; y: number; w: number; h: number; keyW: number }[] {
+    const space = n.tagSpace ?? 0;
+    const pairs = tagPairs(n.tags);
+    if (!space || !pairs.length) return [];
+    const keyFont = TAG_KEY_FONT;
+    const valFont = TAG_VALUE_FONT;
+    const CHIP_H = 12;
+    const PAD_X = TAG_CHIP_PAD;
+    const GAP = TAG_CHIP_GAP;
+    const maxW = n.w - 12;
+    const y0 = n.y + n.h - space;
+    return pairs.map((p, i) => {
+      const key = fitLine(p.k, maxW - PAD_X * 2, keyFont);
+      const keyW = measureText(key, keyFont);
+      const room = maxW - keyW - GAP - PAD_X * 2;
+      const value = p.v ? fitLine(p.v, Math.max(16, room), valFont) : "";
+      const valW = value ? measureText(value, valFont) : 0;
+      const w = Math.min(maxW, keyW + (value ? GAP + valW : 0) + PAD_X * 2);
+      return {
+        key,
+        value,
+        keyW,
+        w,
+        h: CHIP_H,
+        x: n.x + n.w / 2 - w / 2,
+        y: y0 + TAG_PAD_TOP + i * TAG_LINE + (TAG_LINE - CHIP_H) / 2,
+      };
+    });
+  }
+
+  /** Tags inside the bottom of a shape, as chips (only when Show tags is on). */
   private drawTags(n: SceneNode) {
     const space = n.tagSpace ?? 0;
     if (!space || !this.doc.showTags() || n.shape === "draw" || n.shape === "frame") return;
-    const pairs = tagPairs(n.tags);
-    if (!pairs.length) return;
+    const chips = this.tagChips(n);
+    if (!chips.length) return;
     const s = resolveStyle(n.shape, n.style);
-    const filled = !!s.fill && s.fill !== "#00000000";
+    // Icons have no box behind their tags, so the tags sit on the canvas. Other shapes
+    // have their fill behind the tags.
+    const filled = !!s.fill && s.fill !== "#00000000" && n.shape !== "icon";
     const y0 = n.y + n.h - space;
     // A see-through shape would show lines behind its tags, so paint the band first.
     if (!filled) {
@@ -1296,49 +1361,65 @@ export class CanvasEngine {
     rule.stroke({ color: theme.text, width: 0.5, alpha: 0.3 });
     this.contentLayer.addChild(rule);
     const rs = this.renderStyle();
-    const family = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
-    const font = `${TAG_FONT}px ${family}`;
-    pairs.forEach((p, i) => {
-      const line = fitLine(p.v ? `${p.k}: ${p.v}` : p.k, n.w - 12, font);
-      const t = new Text({
-        text: line,
-        style: new TextStyle({
-          fill: rs === "sketch" ? inkColor(theme.canvasBg) : filled ? readableText(s.textColor, s.fill) : theme.text,
-          fontSize: TAG_FONT,
-          fontFamily: rs === "sketch" ? SKETCH_FONT : family,
-        }),
+    const family = rs === "sketch" ? SKETCH_FONT : TAG_FAMILY;
+    const ink = rs === "sketch" ? inkColor(theme.canvasBg) : theme.text;
+    const tagKey = "#4c8dff";
+    for (const c of chips) {
+      const g = new Graphics();
+      g.roundRect(c.x, c.y, c.w, c.h, c.h / 2).fill({ color: tagKey, alpha: 0.14 });
+      g.stroke({ color: tagKey, width: 0.75, alpha: 0.55 });
+      this.contentLayer.addChild(g);
+      const kt = new Text({
+        text: c.key,
+        style: new TextStyle({ fill: tagKey, fontSize: TAG_FONT, fontWeight: "600", fontFamily: family }),
       });
-      t.resolution = this.textRes();
-      t.alpha = 0.8;
-      t.anchor.set(0.5, 0);
-      t.position.set(n.x + n.w / 2, y0 + TAG_PAD_TOP + i * TAG_LINE);
-      this.contentLayer.addChild(t);
-    });
+      kt.resolution = this.textRes();
+      kt.anchor.set(0, 0.5);
+      kt.position.set(c.x + 6, c.y + c.h / 2);
+      this.contentLayer.addChild(kt);
+      if (c.value) {
+        const vt = new Text({
+          text: c.value,
+          style: new TextStyle({ fill: ink, fontSize: TAG_FONT, fontFamily: family }),
+        });
+        vt.resolution = this.textRes();
+        vt.anchor.set(0, 0.5);
+        vt.position.set(c.x + 6 + c.keyW + 5, c.y + c.h / 2);
+        this.contentLayer.addChild(vt);
+      }
+    }
   }
 
-  /** SVG twin of drawTags. */
+  /** SVG twin of drawTags: the same chips, in the same places. */
   private tagsSVG(n: SceneNode): string {
     const space = n.tagSpace ?? 0;
     if (!space || !this.doc.showTags() || n.shape === "draw" || n.shape === "frame") return "";
-    const pairs = tagPairs(n.tags);
-    if (!pairs.length) return "";
+    const chips = this.tagChips(n);
+    if (!chips.length) return "";
     const s = resolveStyle(n.shape, n.style);
-    const filled = !!s.fill && s.fill !== "#00000000";
+    const filled = !!s.fill && s.fill !== "#00000000" && n.shape !== "icon";
     const y0 = n.y + n.h - space;
     const out: string[] = [];
     if (!filled) {
       out.push(`<rect x="${n.x}" y="${y0}" width="${n.w}" height="${space}" fill="${hex(theme.canvasBg)}"/>`);
     }
     out.push(`<line x1="${n.x + 10}" y1="${y0 + 0.5}" x2="${n.x + n.w - 10}" y2="${y0 + 0.5}" stroke="${theme.text}" stroke-width="0.5" opacity="0.3"/>`);
-    const family = "-apple-system, sans-serif";
-    const fill = filled ? readableText(s.textColor, s.fill) : theme.text;
-    const font = `${TAG_FONT}px ${family}`;
-    pairs.forEach((p, i) => {
-      const line = fitLine(p.v ? `${p.k}: ${p.v}` : p.k, n.w - 12, font);
+    const family = TAG_FAMILY;
+    const tagKey = "#4c8dff";
+    for (const c of chips) {
+      const cy = c.y + c.h / 2;
       out.push(
-        `<text x="${n.x + n.w / 2}" y="${y0 + TAG_PAD_TOP + i * TAG_LINE + TAG_LINE / 2}" text-anchor="middle" dominant-baseline="central" font-family="${esc(family)}" font-size="${TAG_FONT}" fill="${fill}" opacity="0.8">${esc(line)}</text>`,
+        `<rect x="${c.x}" y="${c.y}" width="${c.w}" height="${c.h}" rx="${c.h / 2}" fill="${tagKey}" fill-opacity="0.14" stroke="${tagKey}" stroke-opacity="0.55" stroke-width="0.75"/>`,
       );
-    });
+      out.push(
+        `<text x="${c.x + 6}" y="${cy}" dominant-baseline="central" font-family="${esc(family)}" font-size="${TAG_FONT}" font-weight="600" fill="${tagKey}">${esc(c.key)}</text>`,
+      );
+      if (c.value) {
+        out.push(
+          `<text x="${c.x + 6 + c.keyW + 5}" y="${cy}" dominant-baseline="central" font-family="${esc(family)}" font-size="${TAG_FONT}" fill="${theme.text}">${esc(c.value)}</text>`,
+        );
+      }
+    }
     return out.join("");
   }
 
@@ -1444,7 +1525,7 @@ export class CanvasEngine {
     // Connectors are drawn beneath nodes. An opaque panel in the canvas colour keeps
     // a line from crossing the icon or its caption (lines end at the panel's edge).
     // Sketch and infographic captions sit inside a card drawn 8px outside the box.
-    const kp = caption && rs !== "clean" ? 10 : 2;
+    const kp = caption && rs !== "clean" ? CARD_OUTSET : 2;
     const knock = new Graphics();
     knock.roundRect(n.x - kp, n.y - kp, n.w + kp * 2, n.h + kp * 2, 8).fill(theme.canvasBg);
     this.contentLayer.addChild(knock);
@@ -1682,6 +1763,14 @@ export class CanvasEngine {
    * [sourceEnd, ...waypoints, targetEnd] in world coords, or null.
    * Either end may be attached to a node (border/anchor) or a free-floating point.
    */
+  /** The box a connector attaches to. A captioned icon in card styles draws its
+   *  card CARD_OUTSET px outside the box, so connectors end on the card's edge
+   *  (where the arrowhead is visible) instead of inside the knockout panel. */
+  private attachBox(n: SceneNode): SceneNode {
+    if (!n.src || !n.text.trim() || this.renderStyle() === "clean" || n.shape !== "icon") return n;
+    return { ...n, x: n.x - CARD_OUTSET, y: n.y - CARD_OUTSET, w: n.w + CARD_OUTSET * 2, h: n.h + CARD_OUTSET * 2 };
+  }
+
   private edgePoints(e: SceneEdge, byId: Map<string, SceneNode>): Point[] | null {
     const a = e.source ? byId.get(e.source) : undefined;
     const b = e.target ? byId.get(e.target) : undefined;
@@ -1696,12 +1785,12 @@ export class CanvasEngine {
       ? { x: e.sourcePoint.x, y: e.sourcePoint.y }
       : e.sourceAnchor
         ? anchorPoint(a!, e.sourceAnchor)
-        : borderPoint(a!, wps[0] ?? tgtRef!);
+        : borderPoint(this.attachBox(a!), wps[0] ?? tgtRef!);
     const to = e.targetPoint
       ? { x: e.targetPoint.x, y: e.targetPoint.y }
       : e.targetAnchor
         ? anchorPoint(b!, e.targetAnchor)
-        : borderPoint(b!, wps[wps.length - 1] ?? srcRef!);
+        : borderPoint(this.attachBox(b!), wps[wps.length - 1] ?? srcRef!);
     return [from, ...wps.map((w) => ({ x: w.x, y: w.y })), to];
   }
 

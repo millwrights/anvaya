@@ -1,5 +1,6 @@
 import { nanoid } from "nanoid";
-import { tagSpaceFor } from "@/document/tags";
+import { tagNeededWidth, tagSpaceFor } from "@/document/tags";
+import { measureText } from "@/canvas/wrapText";
 import type { AnvayaDoc } from "@/document/doc";
 import type {
   EdgeKind,
@@ -141,8 +142,13 @@ export class Commands {
     if (!n) return;
     const want = this.doc.showTags() ? tagSpaceFor(n.tags) : 0;
     const cur = n.tagSpace ?? 0;
-    if (want === cur) return;
-    this.doc.updateNode(id, { h: n.h + want - cur, tagSpace: want });
+    // Widen a shape so its tag chips show in full (it never shrinks back).
+    const need = want ? tagNeededWidth(n.tags, measureText) : 0;
+    const widen = need > n.w;
+    if (want === cur && !widen) return;
+    const patch: Partial<SceneNode> = { h: n.h + want - cur, tagSpace: want };
+    if (widen) patch.w = need;
+    this.doc.updateNode(id, patch);
   }
 
   updateNode(id: string, patch: Partial<SceneNode>) {

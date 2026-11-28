@@ -67,7 +67,14 @@ export function fitBox(
 
   const paragraphs = (text || "").split("\n");
   const naturalMax = Math.max(0, ...paragraphs.map((p) => c.measureText(p || " ").width));
-  const contentMax = MAX_W - PAD * 2;
+  // A single word can be wider than the usual maximum (large headings). It cannot
+  // wrap, so the box widens to hold the longest word rather than spilling out.
+  const longestWord = Math.max(
+    0,
+    ...paragraphs.flatMap((p) => p.split(/\s+/).filter(Boolean).map((w) => c.measureText(w).width)),
+  );
+  const maxW = Math.max(MAX_W, Math.ceil(longestWord) + PAD * 2);
+  const contentMax = maxW - PAD * 2;
 
   let lineWidths: number[];
   let contentW: number;
@@ -81,7 +88,7 @@ export function fitBox(
     contentW = contentMax;
   }
 
-  let w = Math.round(Math.min(MAX_W, Math.max(minW, contentW + PAD * 2)));
+  let w = Math.round(Math.min(maxW, Math.max(minW, contentW + PAD * 2)));
   let h = Math.round(Math.max(MIN_H, lineWidths.length * s.fontSize * LINE + V_PAD * 2));
 
   const scale = SHAPE_SCALE[shape];
