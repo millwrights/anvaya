@@ -4,6 +4,8 @@ import { downloadDocument, parseDocument } from "@/workspace/serialize";
 import { createDiagram, reloadFromDisk, switchWorkspace } from "@/workspace/backend";
 import { isTauri, pickWorkspaceFolder } from "@/workspace/tauri";
 import { TEMPLATES } from "./templates";
+import { useApp } from "./store";
+import { spacingNotice } from "@/canvas/spacing";
 
 // The registry of user-facing commands. The command palette (⌘K), keyboard
 // shortcuts, and menus all resolve to entries here — one list, one behavior.
@@ -141,6 +143,11 @@ export function buildCommands(): AppCommand[] {
         const sel = e.getSelection();
         if (sel[0]) commands.reflowOwningLayout(sel[0]);
       },
+    },
+    {
+      id: "layout.fixSpacing",
+      title: "Fix spacing (move overlapping shapes apart)",
+      run: (e) => useApp.getState().setNotice(spacingNotice(e.tidySpacing())),
     },
     { id: "view.fit", title: "Zoom to fit", hint: "⇧1", run: (e) => e.zoomToFit() },
     { id: "view.zoomIn", title: "Zoom in", run: (e) => e.zoomBy(1.2) },

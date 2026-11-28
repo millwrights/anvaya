@@ -300,6 +300,15 @@ export class CanvasEngine {
    * stay put. The whole fix is one undo step.
    */
   tidySpacing(): { moved: number; unresolved: number } {
+    const before = new Map(this.doc.allNodes().map((n) => [n.id, { x: n.x, y: n.y }]));
+    // In MindMap the tree layout is the source of truth: re-arrange it first, so a
+    // shape dragged onto a branch goes back to its place in the tree.
+    if (modePreset(this.getMode()).layout === "mindmap") {
+      const layouts = new Set(
+        this.doc.allNodes().flatMap((n) => (n.layoutId ? [n.layoutId] : [])),
+      );
+      layouts.forEach((lid) => this.cmd.reflowLayout(lid));
+    }
     const nodes = this.doc.allNodes().filter((n) => n.shape !== "frame");
     const { moves, unresolved } = resolveSpacing(
       nodes.map((n) => ({
@@ -308,6 +317,7 @@ export class CanvasEngine {
         y: n.y,
         w: n.w,
         h: n.h,
+        // Locked shapes never move; tree shapes move only through the layout above.
         fixed: !!n.locked || !!n.layoutId,
       })),
       24,
@@ -318,7 +328,13 @@ export class CanvasEngine {
       });
     }
     this.markScene();
-    return { moved: moves.size, unresolved };
+    // Count every shape whose position changed, including the layout re-arrangement.
+    let moved = 0;
+    for (const n of this.doc.allNodes()) {
+      const b = before.get(n.id);
+      if (!b || b.x !== n.x || b.y !== n.y) moved++;
+    }
+    return { moved, unresolved };
   }
 
   /**

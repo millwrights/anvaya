@@ -5,6 +5,7 @@ import { renameCurrentDiagram } from "@/workspace/backend";
 import { LiveButton } from "./LiveButton";
 import { InsertMenu } from "./InsertMenu";
 import { ModeMenu } from "./ModeMenu";
+import { spacingNotice } from "@/canvas/spacing";
 import { ThemeMenu } from "./ThemeMenu";
 import { ExportMenu } from "./ExportMenu";
 import type { Tool } from "@/canvas/CanvasEngine";
@@ -30,13 +31,7 @@ export function Toolbar() {
   const setNotice = useApp((s) => s.setNotice);
   const fixSpacing = () => {
     if (!engine) return;
-    const r = engine.tidySpacing();
-    const msg = r.moved === 0 && r.unresolved === 0
-      ? "Spacing is already clear"
-      : r.unresolved === 0
-        ? `Spacing fixed · moved ${r.moved} shape${r.moved === 1 ? "" : "s"}`
-        : `Moved ${r.moved} · ${r.unresolved} locked overlap${r.unresolved === 1 ? "" : "s"} left`;
-    setNotice(msg);
+    setNotice(spacingNotice(engine.tidySpacing()));
   };
   const setIconsOpen = useApp((s) => s.setIconsOpen);
   const iconsOpen = useApp((s) => s.iconsOpen);

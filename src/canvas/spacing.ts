@@ -81,3 +81,12 @@ export function resolveSpacing(input: SpacingBox[], gap = 24, maxPasses = 300): 
   }
   return { moves, unresolved };
 }
+
+/** The one-line result shown after "Fix spacing". */
+export function spacingNotice(r: { moved: number; unresolved: number }): string {
+  if (r.unresolved > 0) {
+    return `Moved ${r.moved} · ${r.unresolved} overlap${r.unresolved === 1 ? "" : "s"} left between locked shapes`;
+  }
+  if (r.moved === 0) return "Spacing is already clear";
+  return `Spacing fixed · moved ${r.moved} shape${r.moved === 1 ? "" : "s"}`;
+}
