@@ -27,6 +27,17 @@ export function Toolbar() {
   const engine = useApp((s) => s.engine);
   const setPaletteOpen = useApp((s) => s.setPaletteOpen);
   const setChatOpen = useApp((s) => s.setChatOpen);
+  const setNotice = useApp((s) => s.setNotice);
+  const fixSpacing = () => {
+    if (!engine) return;
+    const r = engine.tidySpacing();
+    const msg = r.moved === 0 && r.unresolved === 0
+      ? "Spacing is already clear"
+      : r.unresolved === 0
+        ? `Spacing fixed · moved ${r.moved} shape${r.moved === 1 ? "" : "s"}`
+        : `Moved ${r.moved} · ${r.unresolved} locked overlap${r.unresolved === 1 ? "" : "s"} left`;
+    setNotice(msg);
+  };
   const setIconsOpen = useApp((s) => s.setIconsOpen);
   const iconsOpen = useApp((s) => s.iconsOpen);
   const toggleSidebar = useApp((s) => s.toggleSidebar);
@@ -95,6 +106,9 @@ export function Toolbar() {
       </div>
 
       <ModeMenu />
+      <button className="tb" onClick={fixSpacing} title="Move overlapping shapes apart (one undo step)">
+        ⊞ Fix spacing
+      </button>
 
       <button className="tb" onClick={() => commands.undo()}>
         Undo

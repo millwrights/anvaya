@@ -10,6 +10,9 @@ interface AppStore {
   toggleSidebar: () => void;
   chatOpen: boolean;
   setChatOpen: (v: boolean) => void;
+  // Short, transient message shown in the status bar (e.g. "Spacing fixed").
+  notice: string | null;
+  setNotice: (v: string | null) => void;
   historyOpen: boolean;
   setHistoryOpen: (v: boolean) => void;
   iconsOpen: boolean;
@@ -30,6 +33,8 @@ export const useApp = create<AppStore>((set) => ({
   toggleSidebar: () => set((s) => ({ sidebarOpen: !s.sidebarOpen })),
   chatOpen: false,
   setChatOpen: (chatOpen) => set({ chatOpen }),
+  notice: null,
+  setNotice: (notice) => set({ notice }),
   historyOpen: false,
   setHistoryOpen: (historyOpen) => set({ historyOpen }),
   iconsOpen: false,

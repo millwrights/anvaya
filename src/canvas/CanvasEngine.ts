@@ -31,6 +31,7 @@ import { hashStr, inkColor, ptsAttr, sketchOutline, type Pt } from "@/canvas/ske
 import { Camera, type Point } from "@/render/camera";
 import { labelSpot, type Box } from "@/canvas/labelSpot";
 import { wrapLines } from "@/canvas/wrapText";
+import { resolveSpacing } from "@/canvas/spacing";
 
 // The marker/handwriting font stack used for SketchNotes mode (matches the
 // "marker" key in theme.ts FONT_FAMILIES).
@@ -246,6 +247,7 @@ export class CanvasEngine {
     const existing = nodes.find((n) => n.layoutId);
     if (existing?.layoutId) {
       this.cmd.reflowLayout(existing.layoutId);
+      this.separateFromTree();
       return;
     }
     // Derive a tree: BFS over edges from the best root (no incoming edges,
@@ -289,6 +291,77 @@ export class CanvasEngine {
       }
     }
     this.cmd.reflowLayout(layoutId);
+    this.separateFromTree();
+  }
+
+  /**
+   * "Fix spacing": move overlapping shapes apart so every shape has room around it.
+   * Frames are backdrops and are not moved. Locked shapes and mind-map tree shapes
+   * stay put. The whole fix is one undo step.
+   */
+  tidySpacing(): { moved: number; unresolved: number } {
+    const nodes = this.doc.allNodes().filter((n) => n.shape !== "frame");
+    const { moves, unresolved } = resolveSpacing(
+      nodes.map((n) => ({
+        id: n.id,
+        x: n.x,
+        y: n.y,
+        w: n.w,
+        h: n.h,
+        fixed: !!n.locked || !!n.layoutId,
+      })),
+      24,
+    );
+    if (moves.size) {
+      this.doc.transact(() => {
+        moves.forEach((p, id) => this.doc.updateNode(id, { x: p.x, y: p.y }));
+      });
+    }
+    this.markScene();
+    return { moved: moves.size, unresolved };
+  }
+
+  /**
+   * A mind-map reflow moves only the tree's shapes, so a shape outside the tree can
+   * end up under one. Move those (never tree shapes) to the nearest clear spot.
+   */
+  private separateFromTree() {
+    type Item = { id: string; inTree: boolean; x: number; y: number; w: number; h: number };
+    const items: Item[] = this.doc
+      .allNodes()
+      .filter((n) => n.shape !== "frame")
+      .map((n) => ({ id: n.id, inTree: !!n.layoutId, x: n.x, y: n.y, w: n.w, h: n.h }));
+    const GAP = 16;
+    const hits = (a: Item, b: Item) =>
+      a.x < b.x + b.w + GAP && a.x + a.w > b.x - GAP && a.y < b.y + b.h + GAP && a.y + a.h > b.y - GAP;
+    const step = 40;
+    const dirs = [
+      [1, 0],
+      [0, 1],
+      [-1, 0],
+      [0, -1],
+    ];
+    for (const item of items) {
+      if (item.inTree) continue;
+      const others = items.filter((o) => o !== item);
+      if (!others.some((o) => hits(item, o))) continue;
+      let spot: { x: number; y: number } | null = null;
+      for (let r = 1; r <= 60 && !spot; r++) {
+        for (const [dx, dy] of dirs) {
+          const cand = { x: item.x + dx * r * step, y: item.y + dy * r * step };
+          const probe: Item = { ...item, x: cand.x, y: cand.y };
+          if (!others.some((o) => hits(probe, o))) {
+            spot = cand;
+            break;
+          }
+        }
+      }
+      if (spot) {
+        this.doc.updateNode(item.id, { x: Math.round(spot.x), y: Math.round(spot.y) });
+        item.x = Math.round(spot.x);
+        item.y = Math.round(spot.y);
+      }
+    }
   }
 
   /** A vivid accent color for a node in infographic mode. */
