@@ -8,10 +8,12 @@ import { commands, doc } from "@/app/session";
 import type { NodeShape, SceneNode } from "@/document/types";
 import { ICON_BY_KEY, ICON_GLYPH, iconNodeSize, iconTint } from "@/document/icons";
 import { ALLOWED } from "./diagram";
+import { fitBox } from "@/document/textfit";
 
 export type Op =
-  | { op: "add_node"; ref: string; label: string; shape?: string; icon?: string }
-  | { op: "update_node"; id: string; label?: string; shape?: string }
+  | { op: "add_node"; ref: string; label: string; shape?: string; icon?: string; frame?: string }
+  | { op: "update_node"; id: string; label?: string; shape?: string; frame?: string }
+  | { op: "add_frame"; ref: string; label: string }
   | { op: "remove_node"; id: string }
   | { op: "add_edge"; from: string; to: string; label?: string }
   | { op: "update_edge"; id: string; label?: string }
@@ -70,7 +72,13 @@ function normalizeOp(raw: unknown, skipped: string[]): Op | null {
         label,
         shape: shape && (ALLOWED as string[]).includes(shape) ? shape : undefined,
         icon: str(o.icon, 80),
+        frame: str(o.frame, 40),
       };
+    }
+    case "add_frame": {
+      const ref = str(o.ref, 40), label = str(o.label, 200);
+      if (!ref || label === undefined) return break_(skipped, "add_frame needs ref and label");
+      return { op: "add_frame", ref, label };
     }
     case "update_node": {
       const id = str(o.id, 80);
@@ -81,6 +89,7 @@ function normalizeOp(raw: unknown, skipped: string[]): Op | null {
         id,
         label: str(o.label, 200),
         shape: shape && (ALLOWED as string[]).includes(shape) ? shape : undefined,
+        frame: str(o.frame, 80),
       };
     }
     case "remove_node":
@@ -145,7 +154,142 @@ function contentBounds(): { minX: number; minY: number; maxX: number; maxY: numb
  * the right of the existing node they connect from; otherwise they go in a
  * column to the right of the diagram.
  */
-export function applyOps(engine: CanvasEngine, ops: Op[]): ApplyResult {
+type Box = { x: number; y: number; w: number; h: number };
+
+/**
+ * Where each new shape goes. A shape linked from a shape already on the canvas (or
+ * placed earlier in this change) sits in a row directly beneath it, so "load balancer
+ * under the web server" and "servers under the load balancer" read top-down. A shape
+ * with no such link goes to the first clear spot further out.
+ */
+function planNewPositions(
+  ops: Op[],
+  sizes: Map<string, { w: number; h: number }>,
+  base: { x: number; top: number },
+): Map<string, { x: number; y: number }> {
+  const GAP = 24; // clear space kept around every shape
+  const ROW_GAP = 90; // from a parent's bottom edge to its row
+  const COL_GAP = 40; // between siblings in a row
+  const boxes: Box[] = doc
+    .allNodes()
+    .filter((n) => n.shape !== "frame")
+    .map((n) => ({ x: n.x, y: n.y, w: n.w, h: n.h }));
+  const clear = (x: number, y: number, w: number, h: number) =>
+    boxes.every((b) => !(x < b.x + b.w + GAP && x + w > b.x - GAP && y < b.y + b.h + GAP && y + h > b.y - GAP));
+  const planned = new Map<string, Box>();
+  const put = (ref: string, x: number, y: number) => {
+    const s = sizes.get(ref)!;
+    planned.set(ref, { x, y, w: s.w, h: s.h });
+    boxes.push({ x, y, w: s.w, h: s.h });
+  };
+  const boxOf = (id: string): Box | undefined => {
+    const p = planned.get(id);
+    if (p) return p;
+    const n = doc.getNode(id);
+    return n ? { x: n.x, y: n.y, w: n.w, h: n.h } : undefined;
+  };
+  // The first clear slot in the column beyond everything on the canvas.
+  const columnSpot = (s: { w: number; h: number }) => {
+    let last = { x: base.x, y: base.top };
+    for (let i = 0; i < 80; i++) {
+      last = { x: base.x, y: base.top + i * (s.h + COL_GAP) };
+      if (clear(last.x, last.y, s.w, s.h)) return last;
+    }
+    return last;
+  };
+  // Beside the parent, when its row slot is taken.
+  const nearestSpot = (parent: Box, s: { w: number; h: number }) => {
+    const options = [
+      { x: parent.x + parent.w + 100, y: parent.y + parent.h / 2 - s.h / 2 },
+      { x: parent.x, y: parent.y + parent.h + 60 },
+      { x: parent.x - s.w - 100, y: parent.y + parent.h / 2 - s.h / 2 },
+      { x: parent.x, y: parent.y - s.h - 60 },
+    ];
+    return options.find((o) => clear(o.x, o.y, s.w, s.h)) ?? columnSpot(s);
+  };
+  // Children in one row, centred under their parent. If the row is blocked, the whole
+  // row slides sideways, then drops a row, so the children stay together.
+  const placeRow = (parent: Box, kids: string[]) => {
+    const total = kids.reduce((sum, k) => sum + sizes.get(k)!.w, 0) + (kids.length - 1) * COL_GAP;
+    const rowH = Math.max(...kids.map((k) => sizes.get(k)!.h));
+    const x0 = parent.x + parent.w / 2 - total / 2;
+    const y0 = parent.y + parent.h + ROW_GAP;
+    const fits = (x: number, y: number) => {
+      let cx = x;
+      for (const k of kids) {
+        const s = sizes.get(k)!;
+        if (!clear(cx, y, s.w, s.h)) return false;
+        cx += s.w + COL_GAP;
+      }
+      return true;
+    };
+    let spot: { x: number; y: number } | null = null;
+    search: for (let drop = 0; drop < 4; drop++) {
+      for (let step = 0; step <= 12; step++) {
+        for (const sign of step === 0 ? [1] : [1, -1]) {
+          const x = x0 + sign * step * 60;
+          const y = y0 + drop * (rowH + COL_GAP);
+          if (fits(x, y)) {
+            spot = { x, y };
+            break search;
+          }
+        }
+      }
+    }
+    if (spot) {
+      let x = spot.x;
+      for (const k of kids) {
+        const s = sizes.get(k)!;
+        put(k, x, spot.y);
+        x += s.w + COL_GAP;
+      }
+      return;
+    }
+    // No clean row anywhere nearby: place each child on its own.
+    let x = x0;
+    for (const k of kids) {
+      const s = sizes.get(k)!;
+      const at = clear(x, y0, s.w, s.h) ? { x, y: y0 } : nearestSpot(parent, s);
+      put(k, at.x, at.y);
+      x += s.w + COL_GAP;
+    }
+  };
+
+  // Each new shape hangs from the first connection that points at it.
+  const childrenOf = new Map<string, string[]>();
+  const hung = new Set<string>();
+  for (const op of ops) {
+    if (op.op !== "add_edge" || !sizes.has(op.to) || hung.has(op.to)) continue;
+    hung.add(op.to);
+    childrenOf.set(op.from, [...(childrenOf.get(op.from) ?? []), op.to]);
+  }
+  // Place rows whose parent is known, repeatedly, so chains (A → B → C) work.
+  let progress = true;
+  while (progress) {
+    progress = false;
+    for (const [pid, kids] of childrenOf) {
+      const todo = kids.filter((k) => !planned.has(k));
+      if (!todo.length) continue;
+      const pb = boxOf(pid);
+      if (!pb) continue;
+      placeRow(pb, todo);
+      progress = true;
+    }
+  }
+  // Anything not hung from a placed shape goes to the first clear slot further out.
+  for (const ref of sizes.keys()) {
+    if (planned.has(ref)) continue;
+    const spot = columnSpot(sizes.get(ref)!);
+    put(ref, spot.x, spot.y);
+  }
+  return new Map([...planned].map(([ref, p]) => [ref, { x: p.x, y: p.y }]));
+}
+
+export function applyOps(
+  engine: CanvasEngine,
+  ops: Op[],
+  opts?: { arrange?: boolean },
+): ApplyResult {
   const result: ApplyResult = { added: 0, updated: 0, removed: 0, linked: 0, changes: [], skipped: [] };
   const nameOf = (id: string): string => {
     const n = doc.getNode(id);
@@ -157,21 +301,16 @@ export function applyOps(engine: CanvasEngine, ops: Op[]): ApplyResult {
   const bounds = contentBounds();
   const v = engine.viewportWorld();
   const baseX = bounds ? bounds.maxX + 120 : v.x + v.w / 2;
-  // Every box already on the canvas, plus each new one as it is placed.
-  const occupied: { x: number; y: number; w: number; h: number }[] = doc
-    .allNodes()
-    .filter((n) => n.shape !== "frame")
-    .map((n) => ({ x: n.x, y: n.y, w: n.w, h: n.h }));
-  const GAP = 24;
-
-  // Where each new ref should sit: beside the existing node it's linked from.
-  const anchorOf = new Map<string, string>();
+  const baseTop = bounds ? bounds.minY : v.y + v.h / 2;
+  // Size of each new shape (its first occurrence), then where each one goes.
+  const sizes = new Map<string, { w: number; h: number }>();
   for (const op of ops) {
-    if (op.op !== "add_edge") continue;
-    if (refsFrom(ops).has(op.to) && !anchorOf.has(op.to) && doc.getNode(op.from)) {
-      anchorOf.set(op.to, op.from);
+    if (op.op === "add_node" && !sizes.has(op.ref)) {
+      const icon = op.icon ? ICON_BY_KEY.get(op.icon) : undefined;
+      sizes.set(op.ref, icon ? iconNodeSize(op.label) : (fitBox((op.shape ?? "rounded") as NodeShape, {}, op.label) ?? { w: 150, h: 64 }));
     }
   }
+  const plan = planNewPositions(ops, sizes, { x: baseX, top: baseTop });
 
   const resolve = (id: string): string | null => {
     if (refs.has(id)) return refs.get(id)!;
@@ -179,7 +318,17 @@ export function applyOps(engine: CanvasEngine, ops: Op[]): ApplyResult {
   };
 
   // New shapes first, so an edge may refer to a shape listed after it.
-  const ordered = [...ops.filter((o) => o.op === "add_node"), ...ops.filter((o) => o.op !== "add_node")];
+  // Frames first (shapes go into them), then new shapes, then everything else.
+  const ordered = [
+    ...ops.filter((o) => o.op === "add_frame"),
+    ...ops.filter((o) => o.op === "add_node"),
+    ...ops.filter((o) => o.op !== "add_node" && o.op !== "add_frame"),
+  ];
+  // A container named in an operation must be a frame on the canvas.
+  const frameOf = (ref: string): string | null => {
+    const id = resolve(ref);
+    return id && doc.getNode(id)?.shape === "frame" ? id : null;
+  };
 
   doc.transact(() => {
     for (const op of ordered) {
@@ -190,35 +339,35 @@ export function applyOps(engine: CanvasEngine, ops: Op[]): ApplyResult {
             break;
           }
           const icon = op.icon ? ICON_BY_KEY.get(op.icon) : undefined;
-          const size = icon ? iconNodeSize(op.label) : { w: 150, h: 64 };
-          // Pick the first spot that doesn't overlap anything already on the canvas
-          // (or placed earlier in this change): beside the anchor, then further out.
-          const anchorId = anchorOf.get(op.ref);
-          const anchor = anchorId ? doc.getNode(anchorId) : undefined;
-          const candidates: { x: number; y: number }[] = [];
-          if (anchor) {
-            candidates.push(
-              { x: anchor.x + anchor.w + 100, y: anchor.y + anchor.h / 2 - size.h / 2 },
-              { x: anchor.x, y: anchor.y + anchor.h + 60 },
-              { x: anchor.x - size.w - 100, y: anchor.y + anchor.h / 2 - size.h / 2 },
-              { x: anchor.x, y: anchor.y - size.h - 60 },
-            );
-          }
-          const top = bounds ? bounds.minY : v.y + v.h / 2;
-          for (let i = 0; i < 60; i++) candidates.push({ x: baseX, y: top + i * (size.h + 40) });
-          const clear = (c: { x: number; y: number }) =>
-            occupied.every(
-              (b) =>
-                !(c.x < b.x + b.w + GAP && c.x + size.w > b.x - GAP && c.y < b.y + b.h + GAP && c.y + size.h > b.y - GAP),
-            );
-          const { x, y } = candidates.find(clear) ?? candidates[candidates.length - 1];
-          occupied.push({ x, y, w: size.w, h: size.h });
+          // The plan gives top-left corners; the create commands take the centre.
+          const s = sizes.get(op.ref) ?? { w: 150, h: 64 };
+          const at = plan.get(op.ref) ?? { x: baseX, y: baseTop };
+          const cx = at.x + s.w / 2;
+          const cy = at.y + s.h / 2;
           const node: SceneNode = icon
-            ? commands.createIcon(icon.svg, x, y, ICON_GLYPH, icon.mono ? iconTint(icon) : undefined, op.label)
-            : commands.createNode({ shape: (op.shape ?? "rounded") as NodeShape, x, y, text: op.label });
+            ? commands.createIcon(icon.svg, cx, cy, ICON_GLYPH, icon.mono ? iconTint(icon) : undefined, op.label)
+            : commands.createNode({ shape: (op.shape ?? "rounded") as NodeShape, x: cx, y: cy, text: op.label });
+          if (op.frame) {
+            const fid = frameOf(op.frame);
+            if (fid) doc.updateNode(node.id, { frameId: fid });
+            else result.skipped.push(`no frame "${op.frame}" for “${op.label}”`);
+          }
           refs.set(op.ref, node.id);
           result.added++;
           result.changes.push(`Added “${op.label}”`);
+          break;
+        }
+        case "add_frame": {
+          if (refs.has(op.ref)) {
+            result.skipped.push(`duplicate ref "${op.ref}"`);
+            break;
+          }
+          // Size is set by autoArrange, once the shapes inside are placed.
+          const f = commands.createShape("frame", { x: baseX, y: baseTop, w: 300, h: 200 });
+          doc.updateNode(f.id, { text: op.label });
+          refs.set(op.ref, f.id);
+          result.added++;
+          result.changes.push(`Added frame “${op.label}”`);
           break;
         }
         case "update_node": {
@@ -229,6 +378,11 @@ export function applyOps(engine: CanvasEngine, ops: Op[]): ApplyResult {
           }
           const n = doc.getNode(id)!;
           const before = nameOf(id);
+          if (op.frame !== undefined) {
+            const fid = frameOf(op.frame);
+            if (fid) doc.updateNode(id, { frameId: fid });
+            else result.skipped.push(`no frame "${op.frame}" for “${nameOf(id)}”`);
+          }
           if (op.label !== undefined) commands.setText(id, op.label);
           if (op.shape && !n.src) commands.updateNodes([id], { shape: op.shape as NodeShape });
           result.updated++;
@@ -286,11 +440,12 @@ export function applyOps(engine: CanvasEngine, ops: Op[]): ApplyResult {
         }
       }
     }
+    // Architecture diagrams read top to bottom, so the whole diagram is re-tiered
+    // in the same undo step as the change.
+    if (opts?.arrange && result.added + result.updated + result.removed + result.linked > 0) {
+      const r = engine.autoArrange();
+      if (r.moved > 0) result.changes.push("Arranged in tiers, top to bottom");
+    }
   });
   return result;
-}
-
-/** Refs introduced by add_node operations in this batch. */
-function refsFrom(ops: Op[]): Set<string> {
-  return new Set(ops.flatMap((o) => (o.op === "add_node" ? [o.ref] : [])));
 }

@@ -32,6 +32,7 @@ import { Camera, type Point } from "@/render/camera";
 import { labelSpot, type Box } from "@/canvas/labelSpot";
 import { wrapLines } from "@/canvas/wrapText";
 import { resolveSpacing } from "@/canvas/spacing";
+import { arrangeGrouped } from "@/canvas/arrange";
 
 // The marker/handwriting font stack used for SketchNotes mode (matches the
 // "marker" key in theme.ts FONT_FAMILIES).
@@ -234,10 +235,30 @@ export class CanvasEngine {
    */
   setMode(mode: string) {
     if (this.doc.mode() === mode) return;
+    const wasMindmap = modePreset(this.doc.mode()).layout === "mindmap";
     this.doc.setMode(mode);
+    // Leaving MindMap releases the tree: shapes keep where the tree put them and
+    // behave as ordinary shapes again (so Auto-arrange and Fix spacing can act).
+    if (wasMindmap && modePreset(mode).layout !== "mindmap") {
+      this.doc.transact(() => {
+        for (const n of this.doc.allNodes()) {
+          if (n.layoutId) this.doc.updateNode(n.id, { layoutId: null, parentId: null });
+        }
+      });
+    }
     if (modePreset(mode).layout === "mindmap") this.ensureMindmap();
     this.markScene();
     this.emit();
+  }
+
+  /** Canvas-style modes don't use mind-map ownership; release any left over from before. */
+  private releaseStaleTree() {
+    if (modePreset(this.getMode()).layout === "mindmap") return;
+    const stale = this.doc.allNodes().filter((n) => n.layoutId);
+    if (!stale.length) return;
+    this.doc.transact(() => {
+      for (const n of stale) this.doc.updateNode(n.id, { layoutId: null, parentId: null });
+    });
   }
 
   /** Ensure there is a mind-map layout and reflow it (builds one if needed). */
@@ -295,11 +316,80 @@ export class CanvasEngine {
   }
 
   /**
+   * "Auto-arrange": lay the diagram out in tiers, top to bottom, following its
+   * connections. Frames, locked shapes and mind-map shapes are left alone. One undo.
+   */
+  autoArrange(): { moved: number; mindmap: boolean } {
+    if (modePreset(this.getMode()).layout === "mindmap") return { moved: 0, mindmap: true };
+    this.releaseStaleTree();
+    // A frame that owns no shapes (a plain drawn box, such as a board column) is only
+    // a backdrop: shapes inside it keep their places.
+    const all = this.doc.allNodes();
+    const owned = new Set(all.filter((n) => n.frameId).map((n) => n.frameId!));
+    const backdrops = all.filter((f) => f.shape === "frame" && !owned.has(f.id));
+    const insideBackdrop = (n: SceneNode) => {
+      const cx = n.x + n.w / 2, cy = n.y + n.h / 2;
+      return backdrops.some((f) => cx >= f.x && cx <= f.x + f.w && cy >= f.y && cy <= f.y + f.h);
+    };
+    const nodes = all.filter(
+      (n) => n.shape !== "frame" && !n.locked && !n.layoutId && !insideBackdrop(n),
+    );
+    if (nodes.length === 0) return { moved: 0, mindmap: false };
+    const ids = new Set(nodes.map((n) => n.id));
+    // Anchor on the top-left of everything that gets arranged, including the containers
+    // around them, so a second run lands in the same place.
+    const boxes = [
+      ...nodes.map((n) => ({ x: n.x, y: n.y })),
+      ...all.filter((f) => f.shape === "frame" && owned.has(f.id)).map((f) => ({ x: f.x, y: f.y })),
+    ];
+    const origin = {
+      x: Math.min(...boxes.map((b) => b.x)),
+      y: Math.min(...boxes.map((b) => b.y)),
+    };
+    // Containers (frames) are laid out as blocks, so their contents never overlap
+    // other containers. Whatever containers the diagram has, they are respected.
+    const frameIds = new Set(this.doc.allNodes().filter((f) => f.shape === "frame").map((f) => f.id));
+    const next = arrangeGrouped(
+      nodes.map((n) => ({
+        id: n.id,
+        w: n.w,
+        h: n.h,
+        group: n.frameId && frameIds.has(n.frameId) ? n.frameId : undefined,
+      })),
+      this.doc
+        .allEdges()
+        .filter((e) => ids.has(e.source) && ids.has(e.target))
+        .map((e) => ({ from: e.source, to: e.target })),
+      origin,
+    );
+    let moved = 0;
+    this.doc.transact(() => {
+      for (const n of nodes) {
+        const p = next.nodes.get(n.id)!;
+        if (p.x !== n.x || p.y !== n.y) {
+          this.doc.updateNode(n.id, { x: p.x, y: p.y });
+          moved++;
+        }
+      }
+      next.containers.forEach((box, fid) => {
+        const f = this.doc.getNode(fid);
+        // Only write what changed: an identical write still makes an undo step.
+        if (f && (f.x !== box.x || f.y !== box.y || f.w !== box.w || f.h !== box.h)) {
+          this.doc.updateNode(fid, { x: box.x, y: box.y, w: box.w, h: box.h });
+        }
+      });
+    });
+    this.markScene();
+    return { moved, mindmap: false };
+  }
+
+  /**
    * "Fix spacing": move overlapping shapes apart so every shape has room around it.
    * Frames are backdrops and are not moved. Locked shapes and mind-map tree shapes
    * stay put. The whole fix is one undo step.
    */
-  tidySpacing(): { moved: number; unresolved: number } {
+  tidySpacing(): { moved: number; unresolved: number; remaining: number } {
+    this.releaseStaleTree();
     const before = new Map(this.doc.allNodes().map((n) => [n.id, { x: n.x, y: n.y }]));
     // In MindMap the tree layout is the source of truth: re-arrange it first, so a
     // shape dragged onto a branch goes back to its place in the tree.
@@ -310,7 +400,7 @@ export class CanvasEngine {
       layouts.forEach((lid) => this.cmd.reflowLayout(lid));
     }
     const nodes = this.doc.allNodes().filter((n) => n.shape !== "frame");
-    const { moves, unresolved } = resolveSpacing(
+    const { moves, unresolved, remaining } = resolveSpacing(
       nodes.map((n) => ({
         id: n.id,
         x: n.x,
@@ -334,7 +424,7 @@ export class CanvasEngine {
       const b = before.get(n.id);
       if (!b || b.x !== n.x || b.y !== n.y) moved++;
     }
-    return { moved, unresolved };
+    return { moved, unresolved, remaining };
   }
 
   /**

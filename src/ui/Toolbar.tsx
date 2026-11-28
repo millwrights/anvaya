@@ -6,6 +6,7 @@ import { LiveButton } from "./LiveButton";
 import { InsertMenu } from "./InsertMenu";
 import { ModeMenu } from "./ModeMenu";
 import { spacingNotice } from "@/canvas/spacing";
+import { arrangeNotice } from "@/canvas/arrange";
 import { ThemeMenu } from "./ThemeMenu";
 import { ExportMenu } from "./ExportMenu";
 import type { Tool } from "@/canvas/CanvasEngine";
@@ -32,6 +33,10 @@ export function Toolbar() {
   const fixSpacing = () => {
     if (!engine) return;
     setNotice(spacingNotice(engine.tidySpacing()));
+  };
+  const autoArrange = () => {
+    if (!engine) return;
+    setNotice(arrangeNotice(engine.autoArrange()));
   };
   const setIconsOpen = useApp((s) => s.setIconsOpen);
   const iconsOpen = useApp((s) => s.iconsOpen);
@@ -103,6 +108,9 @@ export function Toolbar() {
       <ModeMenu />
       <button className="tb" onClick={fixSpacing} title="Move overlapping shapes apart (one undo step)">
         ⊞ Fix spacing
+      </button>
+      <button className="tb" onClick={autoArrange} title="Lay the diagram out in tiers, top to bottom (one undo step)">
+        ☰ Auto-arrange
       </button>
 
       <button className="tb" onClick={() => commands.undo()}>

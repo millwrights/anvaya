@@ -153,7 +153,7 @@ export function ChatPanel() {
           .filter((t) => !t.error)
           .map((t) => ({ role: t.role, text: t.text }));
         const reply = await requestChange(cfg, prior, text);
-        const res = applyOps(engine, reply.ops);
+        const res = applyOps(engine, reply.ops, { arrange: true });
         const summary = summarize(res);
         const skipped = [...reply.skipped, ...res.skipped];
         await commit(diagram, base, [

@@ -54,6 +54,8 @@ export interface SceneNode {
   shadow?: boolean;
   /** Group membership — selecting one member selects the whole group. */
   groupId?: string;
+  /** The frame (subnet, zone, cluster…) this shape belongs to; kept when shapes move. */
+  frameId?: string;
   style: Partial<NodeStyle>;
   z: number;
   /** Freehand path for shape "draw": flat [x0,y0,x1,y1,…] relative to x,y. */

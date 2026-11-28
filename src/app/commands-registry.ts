@@ -6,6 +6,7 @@ import { isTauri, pickWorkspaceFolder } from "@/workspace/tauri";
 import { TEMPLATES } from "./templates";
 import { useApp } from "./store";
 import { spacingNotice } from "@/canvas/spacing";
+import { arrangeNotice } from "@/canvas/arrange";
 
 // The registry of user-facing commands. The command palette (⌘K), keyboard
 // shortcuts, and menus all resolve to entries here — one list, one behavior.
@@ -143,6 +144,11 @@ export function buildCommands(): AppCommand[] {
         const sel = e.getSelection();
         if (sel[0]) commands.reflowOwningLayout(sel[0]);
       },
+    },
+    {
+      id: "layout.autoArrange",
+      title: "Auto-arrange in tiers (top to bottom)",
+      run: (e) => useApp.getState().setNotice(arrangeNotice(e.autoArrange())),
     },
     {
       id: "layout.fixSpacing",

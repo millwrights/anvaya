@@ -19,9 +19,11 @@ export interface SpacingResult {
   moves: Map<string, { x: number; y: number }>;
   /** Pairs that still overlap because both shapes are fixed. */
   unresolved: number;
+  /** Pairs still closer than the gap after all passes (should be 0). */
+  remaining: number;
 }
 
-export function resolveSpacing(input: SpacingBox[], gap = 24, maxPasses = 300): SpacingResult {
+export function resolveSpacing(input: SpacingBox[], gap = 24, maxPasses = 5000): SpacingResult {
   const boxes = input.map((b) => ({ ...b }));
   const start = new Map(boxes.map((b) => [b.id, { x: b.x, y: b.y }]));
 
@@ -79,11 +81,24 @@ export function resolveSpacing(input: SpacingBox[], gap = 24, maxPasses = 300): 
       if (ox > 0 && oy > 0) unresolved++;
     }
   }
-  return { moves, unresolved };
+  let remaining = 0;
+  for (let i = 0; i < boxes.length; i++) {
+    for (let j = i + 1; j < boxes.length; j++) {
+      const a = boxes[i];
+      const b = boxes[j];
+      const ox = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x) + gap;
+      const oy = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) + gap;
+      if (ox > 0 && oy > 0 && !(a.fixed && b.fixed)) remaining++;
+    }
+  }
+  return { moves, unresolved, remaining };
 }
 
 /** The one-line result shown after "Fix spacing". */
-export function spacingNotice(r: { moved: number; unresolved: number }): string {
+export function spacingNotice(r: { moved: number; unresolved: number; remaining?: number }): string {
+  if ((r.remaining ?? 0) > 0) {
+    return `Moved ${r.moved} · ${r.remaining} overlap${r.remaining === 1 ? "" : "s"} still left — try again or move them by hand`;
+  }
   if (r.unresolved > 0) {
     return `Moved ${r.moved} · ${r.unresolved} overlap${r.unresolved === 1 ? "" : "s"} left between locked shapes`;
   }
