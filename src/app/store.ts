@@ -8,8 +8,8 @@ interface AppStore {
   setPaletteOpen: (v: boolean) => void;
   sidebarOpen: boolean;
   toggleSidebar: () => void;
-  aiOpen: boolean;
-  setAiOpen: (v: boolean) => void;
+  chatOpen: boolean;
+  setChatOpen: (v: boolean) => void;
   historyOpen: boolean;
   setHistoryOpen: (v: boolean) => void;
   iconsOpen: boolean;
@@ -28,8 +28,8 @@ export const useApp = create<AppStore>((set) => ({
   setPaletteOpen: (paletteOpen) => set({ paletteOpen }),
   sidebarOpen: true,
   toggleSidebar: () => set((s) => ({ sidebarOpen: !s.sidebarOpen })),
-  aiOpen: false,
-  setAiOpen: (aiOpen) => set({ aiOpen }),
+  chatOpen: false,
+  setChatOpen: (chatOpen) => set({ chatOpen }),
   historyOpen: false,
   setHistoryOpen: (historyOpen) => set({ historyOpen }),
   iconsOpen: false,

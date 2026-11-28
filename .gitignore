@@ -17,3 +17,6 @@ p.t
 
 # code-signing secrets — never commit
 .signing-identity
+
+# stray local file
+/lc

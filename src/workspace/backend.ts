@@ -46,12 +46,19 @@ interface Storage {
   read(name: string): Promise<string | null>;
   write(name: string, contents: string): Promise<void>;
   remove(name: string): Promise<void>;
+  /** Side files kept beside the diagrams (chat history). Not listed as diagrams. */
+  readAux(name: string): Promise<string | null>;
+  writeAux(name: string, contents: string): Promise<void>;
+  removeAux(name: string): Promise<void>;
 }
 
 class NativeStorage implements Storage {
   constructor(private root: string) {}
   private path(name: string) {
     return `${this.root}/diagrams/${name}`;
+  }
+  private auxPath(name: string) {
+    return `${this.root}/chat/${name}`;
   }
   async list() {
     return native.listFiles(`${this.root}/diagrams`, EXT);
@@ -64,6 +71,16 @@ class NativeStorage implements Storage {
   }
   remove(name: string) {
     return native.deleteFile(this.path(name));
+  }
+  readAux(name: string) {
+    return native.readText(this.auxPath(name));
+  }
+  writeAux(name: string, contents: string) {
+    return native.writeText(this.auxPath(name), contents);
+  }
+  async removeAux(name: string) {
+    // Nothing to remove is not an error (e.g. a diagram that never had a chat).
+    await native.deleteFile(this.auxPath(name)).catch(() => {});
   }
 }
 
@@ -93,6 +110,15 @@ class BrowserStorage implements Storage {
   async remove(name: string) {
     localStorage.removeItem(this.prefix + "file:" + name);
     this.setIndex(this.index().filter((n) => n !== name));
+  }
+  async readAux(name: string) {
+    return localStorage.getItem(this.prefix + "aux:" + name);
+  }
+  async writeAux(name: string, contents: string) {
+    localStorage.setItem(this.prefix + "aux:" + name, contents);
+  }
+  async removeAux(name: string) {
+    localStorage.removeItem(this.prefix + "aux:" + name);
   }
 }
 
@@ -263,8 +289,17 @@ class Workspace {
     notify();
   }
 
+  readAux(name: string): Promise<string | null> {
+    return this.storage.readAux(name);
+  }
+
+  writeAux(name: string, contents: string): Promise<void> {
+    return this.storage.writeAux(name, contents);
+  }
+
   async deleteDiagram(name: string) {
     await this.storage.remove(name);
+    await this.storage.removeAux(`${name}.chat.json`);
     if (name === this.current) {
       this.stopAutosave();
       this.current = null;
@@ -405,6 +440,19 @@ export function setCurrentDiagramMeta(meta: {
 }
 export function deleteDiagram(name: string): Promise<void> {
   return active ? active.deleteDiagram(name) : Promise.resolve();
+}
+
+/**
+ * Read a side file kept beside the diagrams (for example `welcome.anvaya.chat.json`).
+ * Returns null when the file does not exist.
+ */
+export function readAuxFile(name: string): Promise<string | null> {
+  return active ? active.readAux(name) : Promise.resolve(null);
+}
+
+/** Write a side file kept beside the diagrams. */
+export function writeAuxFile(name: string, contents: string): Promise<void> {
+  return active ? active.writeAux(name, contents) : Promise.resolve();
 }
 
 export async function createBackend(

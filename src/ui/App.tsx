@@ -24,7 +24,7 @@ import { Inspector } from "./Inspector";
 import { Minimap } from "./Minimap";
 import { CommandPalette } from "./CommandPalette";
 import { StatusBar } from "./StatusBar";
-import { AiPanel } from "./AiPanel";
+import { ChatPanel } from "./ChatPanel";
 import { HistoryPanel } from "./HistoryPanel";
 import { PreviewBanner } from "./PreviewBanner";
 import { IconPicker } from "./IconPicker";
@@ -203,7 +203,7 @@ export function App() {
       <Minimap />
       <StatusBar />
       <CommandPalette />
-      <AiPanel />
+      <ChatPanel />
       <HistoryPanel />
       <ConfluenceDialog />
       <PreviewBanner />

@@ -26,7 +26,7 @@ const TOOLS: { id: Tool; glyph: string; label: string; key: string }[] = [
 export function Toolbar() {
   const engine = useApp((s) => s.engine);
   const setPaletteOpen = useApp((s) => s.setPaletteOpen);
-  const setAiOpen = useApp((s) => s.setAiOpen);
+  const setChatOpen = useApp((s) => s.setChatOpen);
   const setIconsOpen = useApp((s) => s.setIconsOpen);
   const iconsOpen = useApp((s) => s.iconsOpen);
   const toggleSidebar = useApp((s) => s.toggleSidebar);
@@ -113,7 +113,7 @@ export function Toolbar() {
         ⬡ Icons
       </button>
 
-      <button className="tb ai-btn" onClick={() => setAiOpen(true)} title="Generate a diagram with AI">
+      <button className="tb ai-btn" onClick={() => setChatOpen(true)} title="Chat with AI to create or change this diagram">
         ✨ AI
       </button>
 

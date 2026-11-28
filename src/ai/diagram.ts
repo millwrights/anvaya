@@ -13,7 +13,7 @@ import { parseMermaid } from "./mermaid";
 import { backEdges, edgeKey, layoutGraph } from "./layout";
 import type { AiConfig } from "./config";
 
-const ALLOWED: NodeShape[] = ["rounded", "rect", "ellipse", "diamond", "note", "sticky", "topic"];
+export const ALLOWED: NodeShape[] =["rounded", "rect", "ellipse", "diamond", "note", "sticky", "topic"];
 
 interface SpecNode {
   id: string;
