@@ -5,10 +5,11 @@
 
 import type { CanvasEngine } from "@/canvas/CanvasEngine";
 import { commands, doc } from "@/app/session";
-import type { NodeShape, SceneNode } from "@/document/types";
+import type { EdgeRouting, NodeShape, SceneNode } from "@/document/types";
 import { ICON_BY_KEY, ICON_GLYPH, iconNodeSize, iconTint } from "@/document/icons";
 import { ALLOWED } from "./diagram";
 import { fitBox } from "@/document/textfit";
+import { spacingNotice } from "@/canvas/spacing";
 
 export type Op =
   | {
@@ -26,7 +27,8 @@ export type Op =
   | { op: "add_frame"; ref: string; label: string }
   | { op: "remove_node"; id: string }
   | { op: "add_edge"; from: string; to: string; label?: string }
-  | { op: "update_edge"; id: string; label?: string }
+  | { op: "update_edge"; id: string; label?: string; routing?: EdgeRouting }
+  | { op: "fix_spacing" }
   | { op: "remove_edge"; id: string };
 
 export interface ParsedReply {
@@ -52,6 +54,10 @@ const str = (v: unknown, max: number): string | undefined =>
 
 /** Shapes the model may name: the box shapes plus "text" (a label with no box, for headings). */
 const SHAPES: string[] = [...(ALLOWED as string[]), "text"];
+/** Connector styles the chat may set. */
+const ROUTINGS: string[] = ["straight", "curved", "step"];
+const ROUTING_NAMES: Record<EdgeRouting, string> = { straight: "straight", curved: "curved", step: "elbow" };
+
 /** Space between a shape placed "top" and the content beneath it. */
 const TOP_GAP = 40;
 const num = (v: unknown): number | undefined =>
@@ -134,10 +140,13 @@ function normalizeOp(raw: unknown, skipped: string[]): Op | null {
       if (!from || !to) return break_(skipped, "add_edge needs from and to");
       return { op: "add_edge", from, to, label: str(o.label, 120) };
     }
+    case "fix_spacing":
+      return { op: "fix_spacing" };
     case "update_edge": {
       const id = str(o.id, 80);
       if (!id) return break_(skipped, "update_edge needs id");
-      return { op: "update_edge", id, label: str(o.label, 120) };
+      const routing = ROUTINGS.includes(o.routing as string) ? (o.routing as EdgeRouting) : undefined;
+      return { op: "update_edge", id, label: str(o.label, 120), routing };
     }
     default:
       return break_(skipped, `unknown operation "${String(o.op)}"`);
@@ -373,6 +382,7 @@ export function applyOps(
     return id && doc.getNode(id)?.shape === "frame" ? id : null;
   };
 
+  let wantSpacing = false;
   doc.transact(() => {
     for (const op of ordered) {
       switch (op.op) {
@@ -480,11 +490,20 @@ export function applyOps(
             break;
           }
           const link = nameOf(op.id);
-          if (op.label !== undefined) commands.updateEdge(op.id, { label: op.label });
+          if (op.label !== undefined) {
+            commands.updateEdge(op.id, { label: op.label });
+            result.changes.push(`Labelled “${link}” ${op.label ? `“${op.label}”` : "(cleared)"}`);
+          }
+          if (op.routing !== undefined && op.routing !== e.routing) {
+            commands.updateEdge(op.id, { routing: op.routing });
+            result.changes.push(`Made “${link}” ${ROUTING_NAMES[op.routing]}`);
+          }
           result.updated++;
-          result.changes.push(`Labelled “${link}” ${op.label ? `“${op.label}”` : "(cleared)"}`);
           break;
         }
+        case "fix_spacing":
+          wantSpacing = true;
+          break;
         case "remove_edge": {
           if (!doc.getEdge(op.id)) {
             result.skipped.push(`no connection with id "${op.id}"`);
@@ -503,6 +522,11 @@ export function applyOps(
     if (opts?.arrange && result.added + result.updated + result.removed + result.linked > 0) {
       const r = engine.autoArrange();
       if (r.moved > 0) result.changes.push("Arranged in tiers, top to bottom");
+    }
+    // Push apart any shapes that still overlap, in the same undo step.
+    if (wantSpacing) {
+      const r = engine.tidySpacing();
+      result.changes.push(spacingNotice(r));
     }
   });
   return result;

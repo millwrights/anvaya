@@ -31,7 +31,10 @@ Operations (use exactly these shapes):
 - { "op": "remove_node", "id": string }
 - { "op": "add_edge", "from": string, "to": string, "label"?: string }
     "from" and "to" are an existing node id, or the "ref" of a node added in this reply.
-- { "op": "update_edge", "id": string, "label"?: string }
+- { "op": "update_edge", "id": string, "label"?: string, "routing"?: "straight" | "curved" | "step" }
+    "straight" draws a straight line, "curved" a smooth curve, "step" a line with right-angle bends. To change every connection, send one update_edge per connection id in the diagram.
+- { "op": "fix_spacing" }
+    Pushes apart shapes that overlap, and leaves the rest of the layout alone. Use it when the request is about overlapping or crowded shapes or text.
 - { "op": "remove_edge", "id": string }
 
 Rules:
@@ -42,6 +45,7 @@ Rules:
 - Requests to ADD something new are always carried out with add_node / add_edge, even if it is not in the diagram yet.
 - Create every component the request names. If the request says a component is in a subnet, zone, cluster or other group, that component must have "frame" set to that group's frame (create the frame with add_frame first if it does not exist).
 - If a component the request names already exists in the diagram (same meaning as its label), move it into the frame with update_node "frame" instead of adding a duplicate.
+- Connector style (straight, curved, step), labels and overlapping shapes are all supported through update_edge and fix_spacing. Never say they cannot be changed; make the change with these operations.
 - A title or heading is a "text" shape with no connections. Arranging the diagram always puts such a title centred above everything else, so "move the heading to the top" needs no operation beyond making sure it is a text shape with no connections. update_node cannot move a shape, so never say you moved or placed an existing shape at the top.
 - Font size and bold are supported through fontSize and bold. Never say a formatting change is impossible; set the field instead. For "triple" or "double", multiply the fontSize shown for that shape in the diagram (about 14 to 15 when it is not shown).
 - Your reply must describe only the operations you returned, and must match where they put things. Say "at the top" only when the operation sets "place": "top". Do not say you placed something in a container unless its operation sets "frame".

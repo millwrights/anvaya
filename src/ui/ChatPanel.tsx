@@ -228,6 +228,10 @@ export function ChatPanel() {
   };
 
   const configured = aiConfigured(cfg);
+  // The preset whose endpoint and model match the current settings (-1 when custom).
+  const presetIndex = AI_PRESETS.findIndex(
+    (p) => p.cfg.provider === cfg.provider && p.cfg.baseUrl === cfg.baseUrl && p.cfg.model === cfg.model,
+  );
 
   return (
     <div className="chat-panel" style={{ left: sidebarOpen ? 228 : 16 }} onPointerDown={(e) => e.stopPropagation()}>
@@ -250,13 +254,26 @@ export function ChatPanel() {
 
       {showSettings && (
         <div className="ai-settings chat-settings">
-          <div className="ai-presets">
-            {AI_PRESETS.map((p) => (
-              <button key={p.label} className="ai-chip" title={p.hint} onClick={() => update({ ...p.cfg })}>
-                {p.label}
-              </button>
-            ))}
-          </div>
+          <label className="ai-field">
+            <span>Preset</span>
+            <select
+              value={presetIndex >= 0 ? String(presetIndex) : "custom"}
+              onChange={(e) => {
+                const p = AI_PRESETS[Number(e.target.value)];
+                if (p) update({ ...p.cfg });
+              }}
+            >
+              {AI_PRESETS.map((p, i) => (
+                <option key={p.label} value={i}>
+                  {p.label}
+                </option>
+              ))}
+              <option value="custom" disabled>
+                Custom
+              </option>
+            </select>
+          </label>
+          {presetIndex >= 0 && <p className="ai-note">{AI_PRESETS[presetIndex].hint}</p>}
           <label className="ai-field">
             <span>Provider API</span>
             <select value={cfg.provider} onChange={(e) => update({ provider: e.target.value as AiConfig["provider"] })}>

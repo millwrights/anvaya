@@ -1461,6 +1461,7 @@ kbd {
   padding: 10px 12px;
   border-bottom: 1px solid var(--border);
   font-size: 14px;
+  flex-shrink: 0;
 }
 .chat-diagram {
   flex: 1;
@@ -1486,9 +1487,28 @@ kbd {
 }
 .chat-settings {
   margin: 0;
-  padding: 10px 12px;
-  max-height: 46vh;
+  padding: 12px 14px 14px;
+  max-height: 58vh;
   overflow: auto;
+  gap: 12px;
+  /* Keep the settings at their size: the message log, not the settings, gives way
+     when the chat holds a long history. */
+  flex: 0 0 auto;
+}
+/* Settings fields stack: label above a full-width input, so nothing is squeezed. */
+.chat-settings .ai-field {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 5px;
+}
+.chat-settings .ai-field > span {
+  width: auto;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+}
+.chat-settings .ai-note {
+  margin-top: -6px;
 }
 .chat-log {
   user-select: text;
@@ -1564,6 +1584,7 @@ kbd {
   gap: 6px;
   padding: 10px 12px;
   border-top: 1px solid var(--border);
+  flex-shrink: 0;
 }
 .chat-compose textarea {
   resize: vertical;
