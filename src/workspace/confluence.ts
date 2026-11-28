@@ -5,6 +5,7 @@
 // never leaves this machine except in the request to the user's own Confluence.
 
 import type { SceneEdge, SceneNode } from "@/document/types";
+import { tagText } from "@/document/tags";
 import { edgeHasDetail } from "@/document/types";
 import { isTauri, native } from "@/workspace/tauri";
 
@@ -117,9 +118,9 @@ export function buildConfluenceStorage(
   // 2. Components — every box, what it is.
   parts.push(`<h2>Components</h2>`);
   parts.push(
-    `<table><tbody><tr><th>Component</th><th>Type</th></tr>` +
+    `<table><tbody><tr><th>Component</th><th>Type</th><th>Tags</th></tr>` +
       diagramNodes
-        .map((n) => `<tr><td><strong>${esc(nodeName(n))}</strong></td><td>${esc(nodeType(n))}</td></tr>`)
+        .map((n) => `<tr><td><strong>${esc(nodeName(n))}</strong></td><td>${esc(nodeType(n))}</td><td>${esc(tagText(n.tags))}</td></tr>`)
         .join("") +
       `</tbody></table>`,
   );

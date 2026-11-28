@@ -40,3 +40,17 @@ export function wrapLines(text: string, maxWidth: number, font: string): string[
   }
   return out;
 }
+
+/**
+ * Shorten `text` with an ellipsis so it fits on one line of `maxWidth` when drawn
+ * with `font`. Tags use one line each, so long values are cut rather than wrapped.
+ */
+export function fitLine(text: string, maxWidth: number, font: string): string {
+  const c = measurer();
+  if (!c || maxWidth <= 0) return text;
+  c.font = font;
+  if (c.measureText(text).width <= maxWidth) return text;
+  let out = text;
+  while (out.length > 1 && c.measureText(out + "…").width > maxWidth) out = out.slice(0, -1);
+  return out + "…";
+}

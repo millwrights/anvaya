@@ -42,7 +42,9 @@ export class AnvayaDoc {
     this.meta = ydoc.getMap("meta");
     // Scope undo to the structural maps; user text edits are tracked too.
     this.undoManager = new Y.UndoManager(
-      [this.nodes, this.edges, this.layouts],
+      // Settings (board type, tags switch, title) are tracked too, so an undo
+      // never leaves the Show tags switch and the shapes it changed out of step.
+      [this.nodes, this.edges, this.layouts, this.meta],
       { captureTimeout: 300 },
     );
   }
@@ -80,6 +82,13 @@ export class AnvayaDoc {
   }
   setMode(m: string) {
     this.meta.set("mode", m);
+  }
+  /** Whether tags are drawn on the diagram (per diagram; off by default). */
+  showTags(): boolean {
+    return (this.meta.get("showTags") as boolean) ?? false;
+  }
+  setShowTags(on: boolean) {
+    this.meta.set("showTags", on);
   }
 
   // ── Node accessors ────────────────────────────────────────────────────────
@@ -197,6 +206,7 @@ export class AnvayaDoc {
       folder: this.folder(),
       tags: this.tags(),
       mode: this.mode(),
+      showTags: this.showTags(),
       nodes: this.allNodes(),
       edges: this.allEdges(),
       layouts: this.allLayouts(),
@@ -213,6 +223,7 @@ export class AnvayaDoc {
       this.meta.set("folder", json.folder ?? "");
       this.meta.set("tags", json.tags ?? []);
       this.meta.set("mode", json.mode ?? "canvas");
+      this.meta.set("showTags", json.showTags ?? false);
       json.nodes.forEach((n) => this.putNode(n));
       json.edges.forEach((e) => this.putEdge(e));
       json.layouts.forEach((l) => this.putLayout(l));

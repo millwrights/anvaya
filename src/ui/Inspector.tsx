@@ -4,6 +4,7 @@ import { commands, doc } from "@/app/session";
 import type { EdgeRouting, NodeShape, SceneEdge } from "@/document/types";
 import { INK_COLORS, INK_WIDTHS } from "@/canvas/CanvasEngine";
 import { FONT_FAMILIES, resolveStyle } from "@/document/theme";
+import { TagEditor } from "./TagEditor";
 
 const SHAPES: { key: NodeShape; label: string }[] = [
   { key: "rounded", label: "Box" },
@@ -382,6 +383,16 @@ export function Inspector() {
               ? "Drag a corner handle to resize · recolor above."
               : "Full-color icon — drag a corner handle to resize."}
           </div>
+        </>
+      )}
+
+      {/* Tags work on every single shape, including icons. */}
+      {sel.length === 1 && ref && !strokeNode && (
+        <>
+          <div className="field">
+            <label>Tags</label>
+          </div>
+          <TagEditor key={ref.id} tags={ref.tags} onChange={(t) => commands.setNodeTags(ref.id, t)} />
         </>
       )}
 

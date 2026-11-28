@@ -2074,3 +2074,54 @@ kbd {
   align-items: flex-start;
   gap: 1px;
 }
+
+/* ── Tags (Inspector) ── */
+.tag-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.tag-row {
+  display: grid;
+  grid-template-columns: 112px 1fr auto;
+  gap: 4px;
+  align-items: center;
+}
+.tag-row input {
+  min-width: 0;
+  font: inherit;
+  font-size: 12px;
+  padding: 4px 6px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--panel-2);
+  color: inherit;
+}
+.tag-del {
+  border: none;
+  background: transparent;
+  color: var(--text-dim);
+  cursor: pointer;
+  font-size: 16px;
+  line-height: 1;
+  padding: 0 4px;
+}
+.tag-del:hover {
+  color: var(--text-danger, #e5484d);
+}
+.tag-add {
+  justify-self: start;
+  border: 1px dashed var(--border);
+  background: transparent;
+  color: var(--text-dim);
+  border-radius: 6px;
+  padding: 3px 8px;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.tag-add:hover {
+  color: var(--accent);
+  border-color: var(--accent);
+}

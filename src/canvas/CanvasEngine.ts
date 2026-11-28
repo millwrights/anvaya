@@ -32,6 +32,8 @@ import { Camera, type Point } from "@/render/camera";
 import { labelSpot, type Box } from "@/canvas/labelSpot";
 import { wrapLines } from "@/canvas/wrapText";
 import { resolveSpacing } from "@/canvas/spacing";
+import { tagPairs, TAG_FONT, TAG_LINE, TAG_PAD_TOP } from "@/document/tags";
+import { fitLine } from "@/canvas/wrapText";
 import { arrangeGrouped } from "@/canvas/arrange";
 
 // The marker/handwriting font stack used for SketchNotes mode (matches the
@@ -1039,6 +1041,10 @@ export class CanvasEngine {
   }
 
   private nodeSVG(n: SceneNode): string {
+    return this.nodeSVGBase(n) + this.tagsSVG(n);
+  }
+
+  private nodeSVGBase(n: SceneNode): string {
     const s = resolveStyle(n.shape, n.style);
     if (n.shape === "draw") {
       const pts = (n.points ?? [])
@@ -1125,7 +1131,7 @@ export class CanvasEngine {
     // Wrap to the box like the canvas does (same font), so long text stays inside.
     const lines = wrapLines(label, n.w - pad * 2, `${weight} ${s.fontSize}px ${family}`);
     const lh = s.fontSize * 1.25;
-    const top = n.y + n.h / 2 - ((lines.length - 1) * lh) / 2;
+    const top = n.y + (n.h - (n.tagSpace ?? 0)) / 2 - ((lines.length - 1) * lh) / 2;
     const deco = [s.underline && "underline", s.strike && "line-through"].filter(Boolean).join(" ");
     const tspans = lines
       .map((ln, i) => `<tspan x="${x}" y="${top + i * lh}">${esc(ln)}</tspan>`)
@@ -1206,6 +1212,7 @@ export class CanvasEngine {
 
     if (n.shape === "icon") {
       this.drawIconNode(n);
+      this.drawTags(n);
       return;
     }
 
@@ -1218,6 +1225,7 @@ export class CanvasEngine {
       else this.drawCleanBox(n, s);
     }
 
+    this.drawTags(n);
     const placeholder =
       n.shape === "topic" ? "Topic" : n.shape === "text" ? "Text" : n.shape === "sticky" ? "Note" : "";
     const label = this.editingId === n.id ? "" : n.text.trim() || placeholder;
@@ -1249,7 +1257,7 @@ export class CanvasEngine {
       t.resolution = this.textRes();
       t.anchor.set(ax, 0.5);
       const cx = n.x + (align === "left" ? pad : align === "right" ? n.w - pad : n.w / 2);
-      const cy = n.y + n.h / 2;
+      const cy = n.y + (n.h - (n.tagSpace ?? 0)) / 2;
       t.position.set(cx, cy);
       this.contentLayer.addChild(t);
       // Pixi Text has no underline/strikethrough — draw them as lines under the run.
@@ -1265,6 +1273,73 @@ export class CanvasEngine {
         this.contentLayer.addChild(dec);
       }
     }
+  }
+
+  /** Tags inside the bottom of a shape, one line each (only when Show tags is on). */
+  private drawTags(n: SceneNode) {
+    const space = n.tagSpace ?? 0;
+    if (!space || !this.doc.showTags() || n.shape === "draw" || n.shape === "frame") return;
+    const pairs = tagPairs(n.tags);
+    if (!pairs.length) return;
+    const s = resolveStyle(n.shape, n.style);
+    const filled = !!s.fill && s.fill !== "#00000000";
+    const y0 = n.y + n.h - space;
+    // A see-through shape would show lines behind its tags, so paint the band first.
+    if (!filled) {
+      const band = new Graphics();
+      band.rect(n.x, y0, n.w, space).fill(theme.canvasBg);
+      this.contentLayer.addChild(band);
+    }
+    // A thin rule above the tags marks them apart from the shape's name.
+    const rule = new Graphics();
+    rule.moveTo(n.x + 10, y0 + 0.5).lineTo(n.x + n.w - 10, y0 + 0.5);
+    rule.stroke({ color: theme.text, width: 0.5, alpha: 0.3 });
+    this.contentLayer.addChild(rule);
+    const rs = this.renderStyle();
+    const family = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
+    const font = `${TAG_FONT}px ${family}`;
+    pairs.forEach((p, i) => {
+      const line = fitLine(p.v ? `${p.k}: ${p.v}` : p.k, n.w - 12, font);
+      const t = new Text({
+        text: line,
+        style: new TextStyle({
+          fill: rs === "sketch" ? inkColor(theme.canvasBg) : filled ? readableText(s.textColor, s.fill) : theme.text,
+          fontSize: TAG_FONT,
+          fontFamily: rs === "sketch" ? SKETCH_FONT : family,
+        }),
+      });
+      t.resolution = this.textRes();
+      t.alpha = 0.8;
+      t.anchor.set(0.5, 0);
+      t.position.set(n.x + n.w / 2, y0 + TAG_PAD_TOP + i * TAG_LINE);
+      this.contentLayer.addChild(t);
+    });
+  }
+
+  /** SVG twin of drawTags. */
+  private tagsSVG(n: SceneNode): string {
+    const space = n.tagSpace ?? 0;
+    if (!space || !this.doc.showTags() || n.shape === "draw" || n.shape === "frame") return "";
+    const pairs = tagPairs(n.tags);
+    if (!pairs.length) return "";
+    const s = resolveStyle(n.shape, n.style);
+    const filled = !!s.fill && s.fill !== "#00000000";
+    const y0 = n.y + n.h - space;
+    const out: string[] = [];
+    if (!filled) {
+      out.push(`<rect x="${n.x}" y="${y0}" width="${n.w}" height="${space}" fill="${hex(theme.canvasBg)}"/>`);
+    }
+    out.push(`<line x1="${n.x + 10}" y1="${y0 + 0.5}" x2="${n.x + n.w - 10}" y2="${y0 + 0.5}" stroke="${theme.text}" stroke-width="0.5" opacity="0.3"/>`);
+    const family = "-apple-system, sans-serif";
+    const fill = filled ? readableText(s.textColor, s.fill) : theme.text;
+    const font = `${TAG_FONT}px ${family}`;
+    pairs.forEach((p, i) => {
+      const line = fitLine(p.v ? `${p.k}: ${p.v}` : p.k, n.w - 12, font);
+      out.push(
+        `<text x="${n.x + n.w / 2}" y="${y0 + TAG_PAD_TOP + i * TAG_LINE + TAG_LINE / 2}" text-anchor="middle" dominant-baseline="central" font-family="${esc(family)}" font-size="${TAG_FONT}" fill="${fill}" opacity="0.8">${esc(line)}</text>`,
+      );
+    });
+    return out.join("");
   }
 
   /** Clean (default) box: soft drop shadow, fill, optional border. */
@@ -1362,7 +1437,7 @@ export class CanvasEngine {
     const caption = this.editingId === n.id ? "" : n.text.trim();
     // Captioned icons (from the AI/MCP builders) reserve a square glyph on top and
     // draw the label beneath; bare icons (dropped from the picker) fill the box.
-    const glyph = caption ? Math.max(16, Math.min(n.w, ICON_GLYPH, n.h - ICON_GLYPH * 0.25)) : 0;
+    const glyph = caption ? Math.max(16, Math.min(n.w, ICON_GLYPH, n.h - (n.tagSpace ?? 0) - ICON_GLYPH * 0.25)) : 0;
     // In infographic/sketch modes a captioned icon becomes a "card": a panel or a
     // hand-drawn outline framing the glyph + label.
     const rs = this.renderStyle();
@@ -1408,7 +1483,7 @@ export class CanvasEngine {
         sprite.position.set(n.x + (n.w - glyph) / 2, n.y);
       } else {
         sprite.width = n.w;
-        sprite.height = n.h;
+        sprite.height = n.h - (n.tagSpace ?? 0);
         sprite.position.set(n.x, n.y);
       }
       this.contentLayer.addChild(sprite);

@@ -1,4 +1,5 @@
 import { nanoid } from "nanoid";
+import { tagSpaceFor } from "@/document/tags";
 import type { AnvayaDoc } from "@/document/doc";
 import type {
   EdgeKind,
@@ -113,6 +114,35 @@ export class Commands {
     };
     this.doc.putNode(node);
     return node;
+  }
+
+  /**
+   * Set a shape's tags. When tags are shown on the diagram, the shape grows at the
+   * bottom to make room for them (so nothing else can be drawn over them).
+   */
+  setNodeTags(id: string, tags: Record<string, string>) {
+    this.doc.transact(() => {
+      this.doc.updateNode(id, { tags });
+      this.reconcileTagSpace(id);
+    });
+  }
+
+  /** Show or hide tags for the whole diagram. One undo step. */
+  setTagsVisible(on: boolean) {
+    this.doc.transact(() => {
+      this.doc.setShowTags(on);
+      for (const n of this.doc.allNodes()) this.reconcileTagSpace(n.id);
+    });
+  }
+
+  /** Make a shape's height match its tags (and the diagram's switch). */
+  private reconcileTagSpace(id: string) {
+    const n = this.doc.getNode(id);
+    if (!n) return;
+    const want = this.doc.showTags() ? tagSpaceFor(n.tags) : 0;
+    const cur = n.tagSpace ?? 0;
+    if (want === cur) return;
+    this.doc.updateNode(id, { h: n.h + want - cur, tagSpace: want });
   }
 
   updateNode(id: string, patch: Partial<SceneNode>) {

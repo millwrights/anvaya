@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useApp } from "@/app/store";
 import { applyTheme, currentTheme, THEME_LIST, type ThemeKey } from "@/document/theme";
+import { commands, doc } from "@/app/session";
 
 // Less-used controls: zoom, theme and the command palette.
 export function ViewMenu() {
@@ -8,6 +9,7 @@ export function ViewMenu() {
   const setPaletteOpen = useApp((s) => s.setPaletteOpen);
   const [open, setOpen] = useState(false);
   const [theme, setTheme] = useState<ThemeKey>(currentTheme());
+  const [tagsOn, setTagsOn] = useState(doc.showTags());
 
   const pickTheme = (key: ThemeKey) => {
     applyTheme(key);
@@ -21,6 +23,7 @@ export function ViewMenu() {
         title="View — zoom, theme and commands"
         onClick={() => {
           setTheme(currentTheme());
+          setTagsOn(doc.showTags());
           setOpen((o) => !o);
         }}
       >
@@ -48,6 +51,17 @@ export function ViewMenu() {
               }}
             >
               Command palette <kbd>⌘K</kbd>
+            </button>
+            <button
+              className={`ins-item ${tagsOn ? "on" : ""}`}
+              onClick={() => {
+                commands.setTagsVisible(!tagsOn);
+                setTagsOn(!tagsOn);
+                setOpen(false);
+              }}
+            >
+              Show tags
+              <span className="mode-check">{tagsOn ? "✓" : ""}</span>
             </button>
             <div className="ins-sep" />
             <div className="ins-head">Theme</div>

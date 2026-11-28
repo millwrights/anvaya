@@ -56,6 +56,10 @@ export interface SceneNode {
   groupId?: string;
   /** The frame (subnet, zone, cluster…) this shape belongs to; kept when shapes move. */
   frameId?: string;
+  /** Free key/value details, e.g. IP address, project, cost center. */
+  tags?: Record<string, string>;
+  /** Height added at the bottom of the shape for its tags (0 when tags are hidden). */
+  tagSpace?: number;
   style: Partial<NodeStyle>;
   z: number;
   /** Freehand path for shape "draw": flat [x0,y0,x1,y1,…] relative to x,y. */
@@ -152,6 +156,8 @@ export interface AnvayaDocument {
    * layout + paint style over the same nodes/edges.
    */
   mode?: string;
+  /** Draw each shape's tags on the diagram (tags reserve space inside the shape). */
+  showTags?: boolean;
   nodes: SceneNode[];
   edges: SceneEdge[];
   layouts: LayoutRecord[];

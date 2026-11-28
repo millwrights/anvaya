@@ -8,6 +8,7 @@
 
 import type { SceneEdge, SceneNode } from "@/document/types";
 import { edgeHasDetail } from "@/document/types";
+import { tagText } from "@/document/tags";
 
 const LAYER_ID = "anvaya-pdf-layer";
 const STYLE_ID = "anvaya-pdf-style";
@@ -106,11 +107,11 @@ export function buildPdfHtml(
     out.push(`<p><em>No components in this diagram.</em></p>`);
   } else {
     out.push(
-      `<table><thead><tr><th style="width:8%">#</th><th>Component</th><th style="width:28%">Type</th></tr></thead><tbody>` +
+      `<table><thead><tr><th style="width:6%">#</th><th>Component</th><th style="width:18%">Type</th><th style="width:30%">Tags</th></tr></thead><tbody>` +
         components
           .map(
             (n, i) =>
-              `<tr><td>${i + 1}</td><td><strong>${esc(nodeName(n))}</strong></td><td>${esc(nodeType(n))}</td></tr>`,
+              `<tr><td>${i + 1}</td><td><strong>${esc(nodeName(n))}</strong></td><td>${esc(nodeType(n))}</td><td>${esc(tagText(n.tags))}</td></tr>`,
           )
           .join("") +
         `</tbody></table>`,
