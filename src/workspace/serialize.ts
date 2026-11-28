@@ -1,3 +1,4 @@
+import { isTauri, saveBytesAs } from "@/workspace/tauri";
 import type { AnvayaDocument } from "@/document/types";
 
 // Deterministic serialization → small, stable, git-friendly diffs.
@@ -38,20 +39,26 @@ export function parseDocument(text: string): AnvayaDocument {
 /** Browser download of the current diagram as a `.anvaya` file. */
 export function downloadDocument(doc: AnvayaDocument) {
   const blob = new Blob([serializeDocument(doc)], { type: "application/json" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = `${slug(doc.title)}.anvaya`;
-  a.click();
-  URL.revokeObjectURL(url);
+  downloadBlob(blob, `${slug(doc.title)}.anvaya`);
 }
 
 export function slug(s: string): string {
   return s.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "diagram";
 }
 
-/** Trigger a browser download for an already-built Blob. */
+/**
+ * Save an already-built Blob. On the desktop app this opens the native save dialog
+ * (an `<a download>` click does nothing in the desktop webview); in the browser
+ * it triggers a normal download.
+ */
 export function downloadBlob(blob: Blob, filename: string) {
+  if (isTauri) {
+    blob
+      .arrayBuffer()
+      .then((buf) => saveBytesAs(new Uint8Array(buf), filename))
+      .catch((err) => console.error("[anvaya] save failed:", err));
+    return;
+  }
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;

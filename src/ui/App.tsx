@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { useApp } from "@/app/store";
 import { commands } from "@/app/session";
-import { copySelection, pasteClipboard } from "@/app/clipboard";
+import { copySelection, pasteFromClipboard } from "@/app/clipboard";
 import type { Tool } from "@/canvas/CanvasEngine";
 
 const TOOL_KEYS: Record<string, Tool> = {
@@ -47,7 +47,7 @@ export function App() {
 
   // Route native Cmd+V paste: image → node, else paste copied nodes.
   useEffect(() => {
-    if (engine) engine.onPasteFallback(() => pasteClipboard(engine));
+    if (engine) engine.onPasteFallback(() => void pasteFromClipboard(engine));
   }, [engine]);
 
   // Global keyboard shortcuts. Everything routes through the command layer.
@@ -90,9 +90,14 @@ export function App() {
           copySelection(engine);
           return;
         }
-        // Cmd+V is intentionally NOT handled here: letting the browser fire its
-        // native `paste` event lets the engine paste an image from the clipboard,
-        // falling back to in-app node paste (see onPasteFallback below).
+        // Cmd+V: read the clipboard here. The desktop webview often never fires the
+        // native `paste` event when nothing editable has focus, so images copied
+        // from a browser would otherwise never arrive.
+        if (k === "v") {
+          e.preventDefault();
+          void pasteFromClipboard(engine);
+          return;
+        }
         if (e.key === "]") {
           e.preventDefault();
           if (sel.length) commands.bringToFront(sel);

@@ -32,6 +32,10 @@ body,
   inset: 0;
   display: grid;
   grid-template-rows: 44px 1fr 26px;
+  /* Pin the single column to the viewport width. Without this the column grows to
+     the widest row's min-content (the toolbar), overflowing a narrow window and
+     pushing the status bar's right-aligned zoom control off-screen. */
+  grid-template-columns: minmax(0, 1fr);
 }
 
 /* Toolbar */
@@ -48,11 +52,20 @@ body,
 .toolbar .spacer {
   flex: 1;
 }
+/* Toolbar items keep their natural width. When the window narrows they run off
+   the right edge instead of squeezing each other: the brand title must not wrap
+   under the traffic lights, and buttons must not compress into one another. */
+.toolbar > *:not(.spacer),
+.toolbar button {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
 .brand {
   font-weight: 600;
   letter-spacing: 0.3px;
   margin-right: 8px;
   padding-left: 62px; /* clear macOS traffic lights when wrapped in Tauri */
+  white-space: nowrap;
 }
 .brand small {
   color: var(--text-dim);
@@ -775,7 +788,9 @@ kbd {
    (a flex/grid contentEditable renders no visible caret in WebKit). */
 .node-editor {
   position: absolute;
-  z-index: 30;
+  /* Below the Inspector (15) so a large text box never paints over the side
+     panels; the floating format bar (60) still sits above it. */
+  z-index: 14;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1401,6 +1416,30 @@ kbd {
   left: auto;
   min-width: 190px;
 }
+.export-bg {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px 8px;
+  font-size: 12px;
+  color: var(--muted, inherit);
+}
+.export-bg span {
+  flex: 1;
+}
+.export-bg button {
+  padding: 3px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.export-bg button[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
 .ins-sep {
   height: 1px;
   background: var(--border);
@@ -1557,7 +1596,8 @@ kbd {
 .minimap {
   position: absolute;
   right: 12px;
-  bottom: 12px;
+  /* Sit above the 26px status bar so the map never covers the zoom control. */
+  bottom: calc(26px + 12px);
   background: var(--panel);
   border: 1px solid var(--border);
   border-radius: 8px;

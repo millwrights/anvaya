@@ -142,17 +142,21 @@ export class Commands {
 
   setText(id: string, text: string) {
     const n = this.doc.getNode(id);
-    // Grow/shrink the box to fit the edited text, keeping it centered in place.
+    // Grow the box to fit the edited text, keeping it centered in place. Never
+    // shrink it: a box the user drew at a chosen size must keep that size when
+    // the editor closes (an empty label would otherwise snap it to the minimum).
     const fit = n && fitsToText(n.shape) ? fitBox(n.shape, n.style, text) : null;
     if (n && fit) {
+      const w = Math.max(n.w, fit.w);
+      const h = Math.max(n.h, fit.h);
       const cx = n.x + n.w / 2;
       const cy = n.y + n.h / 2;
       this.doc.updateNode(id, {
         text,
-        w: fit.w,
-        h: fit.h,
-        x: Math.round(cx - fit.w / 2),
-        y: Math.round(cy - fit.h / 2),
+        w,
+        h,
+        x: Math.round(cx - w / 2),
+        y: Math.round(cy - h / 2),
       });
     } else {
       this.doc.updateNode(id, { text });

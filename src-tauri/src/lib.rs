@@ -55,6 +55,15 @@ fn write_text(path: String, contents: String) -> Result<(), String> {
     fs::write(&path, contents).map_err(|e| e.to_string())
 }
 
+/// Write raw bytes (PNG, JPEG, SVG…) to a file chosen by the user.
+#[tauri::command]
+fn write_bytes(path: String, data: Vec<u8>) -> Result<(), String> {
+    if let Some(parent) = Path::new(&path).parent() {
+        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    fs::write(&path, data).map_err(|e| e.to_string())
+}
+
 /// Delete a file. Succeeds silently if it is already gone.
 #[tauri::command]
 fn delete_file(path: String) -> Result<(), String> {
@@ -271,11 +280,13 @@ fn git_show(dir: String, commit: String, file: String) -> Result<String, String>
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_clipboard_manager::init())
         .invoke_handler(tauri::generate_handler![
             default_workspace,
             ensure_workspace,
             read_text,
             write_text,
+            write_bytes,
             delete_file,
             list_files,
             git_log,

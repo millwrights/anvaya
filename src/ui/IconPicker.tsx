@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from "react";
 import { useApp } from "@/app/store";
 import { commands } from "@/app/session";
-import { ALL_ICONS, ICON_CATEGORIES, type LibIcon } from "@/document/icons";
+import { ALL_ICONS, ICON_CATEGORIES, iconTint, type LibIcon } from "@/document/icons";
 
 export function IconPicker() {
   const open = useApp((s) => s.iconsOpen);
@@ -31,7 +31,7 @@ export function IconPicker() {
   const drop = (def: LibIcon) => {
     const c = centerWorld();
     // Full-color icons (AWS/Azure/GCP logos) keep their own palette; only tint monochrome ones.
-    const n = commands.createIcon(def.svg, c.x, c.y, 64, def.mono ? def.tint : undefined);
+    const n = commands.createIcon(def.svg, c.x, c.y, 64, def.mono ? iconTint(def) : undefined);
     engine.setSelection([n.id]);
     // keep the picker open so several icons can be placed in a row
   };
@@ -89,7 +89,7 @@ export function IconPicker() {
               key={`${def.cat}:${def.key}:${i}`}
               className="ic-cell"
               title={def.name}
-              style={{ color: def.tint }}
+              style={{ color: iconTint(def) }}
               onClick={() => drop(def)}
               dangerouslySetInnerHTML={{ __html: def.svg }}
             />

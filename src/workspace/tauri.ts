@@ -74,3 +74,20 @@ export async function pickWorkspaceFolder(): Promise<string | null> {
   const result = await open({ directory: true, multiple: false, title: "Choose a workspace folder" });
   return typeof result === "string" ? result : null;
 }
+
+/**
+ * Save bytes through the native save dialog (desktop). Browser-style `<a download>`
+ * clicks do nothing in the desktop webview, so exports go through here instead.
+ * Resolves false if the user cancels.
+ */
+export async function saveBytesAs(data: Uint8Array, suggestedName: string): Promise<boolean> {
+  const { save } = await import("@tauri-apps/plugin-dialog");
+  const ext = suggestedName.includes(".") ? suggestedName.split(".").pop()! : "";
+  const path = await save({
+    defaultPath: suggestedName,
+    filters: ext ? [{ name: ext.toUpperCase(), extensions: [ext] }] : undefined,
+  });
+  if (!path) return false;
+  await invoke<void>("write_bytes", { path, data: Array.from(data) });
+  return true;
+}

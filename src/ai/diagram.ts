@@ -6,7 +6,7 @@ import type { CanvasEngine } from "@/canvas/CanvasEngine";
 import { commands, doc } from "@/app/session";
 import type { NodeShape } from "@/document/types";
 import { fitBox } from "@/document/textfit";
-import { ICON_BY_KEY, ICON_PROMPT_CATALOG, ICON_GLYPH, iconNodeSize } from "@/document/icons";
+import { ICON_BY_KEY, ICON_PROMPT_CATALOG, ICON_GLYPH, iconNodeSize, iconTint } from "@/document/icons";
 import { MODE_LIST } from "@/document/modes";
 import { chat } from "./provider";
 import { parseMermaid } from "./mermaid";
@@ -129,7 +129,7 @@ function buildSpec(engine: CanvasEngine, spec: DiagramSpec): BuildResult {
   for (const n of spec.nodes) {
     if (!n.icon) continue;
     const def = ICON_BY_KEY.get(n.icon);
-    if (def) iconOf.set(n.id, { svg: def.svg, tint: def.mono ? def.tint : undefined });
+    if (def) iconOf.set(n.id, { svg: def.svg, tint: def.mono ? iconTint(def) : undefined });
   }
 
   // Pre-measure each node's box so the layout leaves room for its text.
@@ -169,6 +169,7 @@ function buildSpec(engine: CanvasEngine, spec: DiagramSpec): BuildResult {
     let lane = 0;
     const gutterBase = cx + bbox.maxX + 60; // right of every box
     for (const e of edges) {
+      if (e.from === e.to) continue; // a model-emitted self-loop reads as noise, not flow
       const ds = depth.get(e.from) ?? 0;
       const dt = depth.get(e.to) ?? 0;
       const channel = !back.has(edgeKey(e.from, e.to)) && dt === ds + 1;

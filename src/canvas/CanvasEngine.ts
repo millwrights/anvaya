@@ -14,10 +14,20 @@ import type { AnvayaDoc } from "@/document/doc";
 import type { Commands } from "@/commands/commands";
 import type { EdgeRouting, NodeShape, NodeStyle, SceneEdge, SceneNode } from "@/document/types";
 import { edgeHasDetail } from "@/document/types";
-import { fontStack, onThemeChange, readableText, resolveStyle, shapeDefaults, theme } from "@/document/theme";
-import { ICON_GLYPH } from "@/document/icons";
+import {
+  applyTheme,
+  currentTheme,
+  fontStack,
+  onThemeChange,
+  readableText,
+  resolveStyle,
+  shapeDefaults,
+  theme,
+  type ThemeKey,
+} from "@/document/theme";
+import { ICON_GLYPH, themedIconInk } from "@/document/icons";
 import { modePreset, renderStyleOf, type RenderStyle } from "@/document/modes";
-import { hashStr, inkColor, jitterLine, ptsAttr, sketchOutline, type Pt } from "@/canvas/sketch";
+import { hashStr, inkColor, ptsAttr, sketchOutline, type Pt } from "@/canvas/sketch";
 import { Camera, type Point } from "@/render/camera";
 
 // The marker/handwriting font stack used for SketchNotes mode (matches the
@@ -657,7 +667,29 @@ export class CanvasEngine {
    * diagrams are upscaled toward an HD target and everything is capped to the GPU
    * texture limit.
    */
-  async exportImage(format: "png" | "jpeg", scale = 3): Promise<Blob | null> {
+  /**
+   * Render the diagram to PNG/JPEG. `background` picks the export look: "black" or
+   * "white" renders with that preset so the ink stays readable; omit it to keep
+   * the current theme. The user's theme is restored afterwards.
+   */
+  async exportImage(
+    format: "png" | "jpeg",
+    scale = 3,
+    background?: "black" | "white",
+  ): Promise<Blob | null> {
+    const prev = currentTheme();
+    const want: ThemeKey | null =
+      background === undefined ? null : background === "white" ? "light" : "dark";
+    const switched = want !== null && want !== prev;
+    if (want && switched) applyTheme(want);
+    try {
+      return await this.renderExport(format, scale);
+    } finally {
+      if (switched) applyTheme(prev);
+    }
+  }
+
+  private async renderExport(format: "png" | "jpeg", scale: number): Promise<Blob | null> {
     const b = this.exportBounds();
     const maxDim = Math.max(b.w, b.h);
     const target = 2600; // aim for a crisp HD longest edge even for small diagrams
@@ -675,8 +707,9 @@ export class CanvasEngine {
         frame: new Rectangle(b.x, b.y, b.w, b.h),
         resolution: res,
         antialias: true,
-        // PNG stays transparent; JPEG can't be, so use white (never the theme grey).
-        clearColor: format === "jpeg" ? 0xffffff : { r: 0, g: 0, b: 0, a: 0 },
+        // Fill with the theme background: ink colours are picked for that background,
+        // so a transparent PNG would show pale labels on white viewers.
+        clearColor: theme.canvasBg,
       }) as HTMLCanvasElement;
       return await new Promise((resolve) =>
         canvas.toBlob(
@@ -817,7 +850,7 @@ export class CanvasEngine {
       return `<image href="${esc(n.src)}" x="${n.x}" y="${n.y}" width="${n.w}" height="${n.h}"/>`;
     }
     if (n.shape === "icon" && n.src) {
-      const fill = s.fill && s.fill !== "#00000000" ? s.fill : "#1a1d23";
+      const fill = s.fill && s.fill !== "#00000000" ? themedIconInk(s.fill) : "#1a1d23";
       const colored = n.src.includes("currentColor") ? n.src.replace(/currentColor/g, fill) : n.src;
       const uri = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(colored);
       const caption = n.text.trim();
@@ -851,10 +884,7 @@ export class CanvasEngine {
         const ink = inkColor(theme.canvasBg);
         const seed = hashStr(n.id);
         const outer = sketchOutline(n.shape, n.x, n.y, n.w, n.h, seed, 1.3);
-        const inner = sketchOutline(n.shape, n.x, n.y, n.w, n.h, seed ^ 0x9e3779b9, 1.0);
-        shape =
-          `<polygon points="${ptsAttr(outer)}" fill="${s.fill}" fill-opacity="0.92" stroke="${ink}" stroke-width="1.8" stroke-linejoin="round"/>` +
-          `<polygon points="${ptsAttr(inner)}" fill="none" stroke="${ink}" stroke-width="0.8" stroke-opacity="0.45" stroke-linejoin="round"/>`;
+        shape = `<polygon points="${ptsAttr(outer)}" fill="${s.fill}" fill-opacity="0.92" stroke="${ink}" stroke-width="1.8" stroke-linejoin="round"/>`;
       } else if (rs === "infographic") {
         const accent = this.nodeAccent(n, s);
         shape =
@@ -910,8 +940,7 @@ export class CanvasEngine {
       e.style.stroke ??
       (rs === "sketch" ? inkColor(theme.canvasBg) : hex(e.kind === "flow" ? theme.edgeFlow : theme.edge));
     const width = e.style.width ?? (rs === "sketch" ? 1.8 : 2);
-    let poly = this.routedPolyline(pts, e.routing ?? "curved", this.endpointDirs(e, pts, byId));
-    if (rs === "sketch") poly = jitterLine(poly, hashStr(e.id));
+    const poly = this.routedPolyline(pts, e.routing ?? "curved", this.endpointDirs(e, pts, byId));
     const arrowEnd = e.arrowEnd ?? e.kind === "flow";
     const arrowStart = e.arrowStart ?? false;
     const head = e.arrowHead ?? "triangle";
@@ -1060,18 +1089,12 @@ export class CanvasEngine {
     const ink = inkColor(theme.canvasBg);
     const seed = hashStr(n.id);
     const flat = (pts: Pt[]) => pts.flatMap((p) => [p.x, p.y]);
-    const outer = sketchOutline(n.shape, n.x, n.y, n.w, n.h, seed, 2.4);
+    const outer = sketchOutline(n.shape, n.x, n.y, n.w, n.h, seed, 1.3);
     const g = new Graphics();
     g.poly(flat(outer));
     g.fill({ color: s.fill, alpha: 0.92 });
     g.stroke({ color: ink, width: 1.8, cap: "round", join: "round" });
     this.contentLayer.addChild(g);
-    // A second, lighter pass offset slightly gives the double-line sketch feel.
-    const inner = sketchOutline(n.shape, n.x, n.y, n.w, n.h, seed ^ 0x9e3779b9, 1.7);
-    const g2 = new Graphics();
-    g2.poly(flat(inner));
-    g2.stroke({ color: ink, width: 0.8, alpha: 0.45, cap: "round", join: "round" });
-    this.contentLayer.addChild(g2);
   }
 
   /** Infographic box: a flat panel with a bold left accent stripe. */
@@ -1151,7 +1174,7 @@ export class CanvasEngine {
       g.stroke({ color: ink, width: 1.6, cap: "round", join: "round" });
       this.contentLayer.addChild(g);
     }
-    const fill = n.style.fill || "#e8ebf0";
+    const fill = themedIconInk(n.style.fill || "#e8ebf0");
     const colored = n.src.includes("currentColor") ? n.src.replace(/currentColor/g, fill) : n.src;
     const uri = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(colored);
     const tex = this.texCache.get(uri);
@@ -1523,8 +1546,8 @@ export class CanvasEngine {
       e.style.stroke ??
       (rs === "sketch" ? inkColor(theme.canvasBg) : e.kind === "flow" ? theme.edgeFlow : theme.edge);
     const width = e.style.width ?? (rs === "sketch" ? 1.8 : 2);
-    let poly = this.routedPolyline(pts, e.routing ?? "curved", this.endpointDirs(e, pts, byId));
-    if (rs === "sketch") poly = jitterLine(poly, hashStr(e.id));
+    // Connectors stay smooth in every style (no hand-drawn wobble), like tldraw.
+    const poly = this.routedPolyline(pts, e.routing ?? "curved", this.endpointDirs(e, pts, byId));
     const arrowEnd = e.arrowEnd ?? e.kind === "flow";
     const arrowStart = e.arrowStart ?? false;
     const head = e.arrowHead ?? "triangle";
@@ -1651,6 +1674,15 @@ export class CanvasEngine {
     return this.routedPolyline(pts, e.routing ?? "curved");
   }
 
+  /** The exact polyline the connector is painted with — routed with endpoint
+   *  directions and, in sketch style, the same hand-drawn jitter — so overlays
+   *  (the selection highlight) trace the visible line instead of a bare curve. */
+  private drawnEdgePolyline(e: SceneEdge, byId: Map<string, SceneNode>): Point[] | null {
+    const pts = this.edgePoints(e, byId);
+    if (!pts) return null;
+    return this.routedPolyline(pts, e.routing ?? "curved", this.endpointDirs(e, pts, byId));
+  }
+
   private hitEdge(world: Point): string | null {
     const byId = new Map(this.doc.allNodes().map((n) => [n.id, n]));
     const tol = 8 / this.camera.zoom;
@@ -1705,8 +1737,8 @@ export class CanvasEngine {
     const pts = this.edgePoints(e, byId);
     if (!pts) return;
     const z = this.camera.zoom;
-    // highlight the connector
-    const sample = this.sampleEdge(e, byId);
+    // highlight the connector (trace the painted line, jitter and all)
+    const sample = this.drawnEdgePolyline(e, byId);
     if (sample) {
       const hl = new Graphics();
       hl.moveTo(sample[0].x, sample[0].y);
@@ -2304,7 +2336,10 @@ export class CanvasEngine {
           mode = "idle";
           return;
         }
-        if (dist >= 6 / this.camera.zoom) {
+        // Released back on the node it started from: that's a wobbly drag on the
+        // border handle, not an intended loop, so don't leave a self-arrow behind.
+        const returnedToSource = src.nodeId !== "" && target?.id === src.nodeId;
+        if (dist >= 6 / this.camera.zoom && !returnedToSource) {
           const ends: {
             sourceAnchor?: { fx: number; fy: number };
             targetAnchor?: { fx: number; fy: number };

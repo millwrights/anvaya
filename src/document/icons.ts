@@ -2,6 +2,9 @@
 // (they draw in `currentColor`, which the renderer swaps for the node's tint).
 // Icon path data is adapted from Feather Icons (https://feathericons.com, MIT).
 
+import { brightness } from "@/canvas/sketch";
+import { theme } from "@/document/theme";
+
 export interface IconDef {
   key: string;
   name: string;
@@ -46,6 +49,30 @@ function brandSvg(path: string): string {
     `<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 24 24">` +
     `<path fill="currentColor" d="${path}"/></svg>`
   );
+}
+
+/** Placeholder default for monochrome icons; swapped for a theme-appropriate ink. */
+const LIGHT_INK = "#e8ebf0";
+const DARK_INK = "#26231d";
+
+/**
+ * The tint a monochrome icon should use on the current canvas: light ink on dark
+ * canvases, dark ink on light ones. Brand logos keep their own color.
+ */
+export function iconTint(def: LibIcon): string {
+  if (!def.mono || def.tint !== LIGHT_INK) return def.tint;
+  return brightness(theme.canvasBg) < 0.4 ? LIGHT_INK : DARK_INK;
+}
+
+/**
+ * The ink a placed monochrome icon is drawn with. Icons placed on one theme keep
+ * that theme's placeholder ink in their stored fill, so a light placeholder on a
+ * white canvas (or a dark one on black) would vanish. Swap either placeholder for
+ * the ink that reads on the current canvas; any other colour is kept as chosen.
+ */
+export function themedIconInk(fill: string): string {
+  if (fill !== LIGHT_INK && fill !== DARK_INK) return fill;
+  return brightness(theme.canvasBg) < 0.4 ? LIGHT_INK : DARK_INK;
 }
 
 export const ALL_ICONS: LibIcon[] = [
