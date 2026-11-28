@@ -40,6 +40,13 @@ function isTyping(): boolean {
   );
 }
 
+/** True when the current text selection is inside the AI chat panel. */
+function inChatText(): boolean {
+  const node = window.getSelection()?.anchorNode ?? null;
+  const el = node instanceof Element ? node : node?.parentElement ?? null;
+  return !!el?.closest(".chat-panel");
+}
+
 export function App() {
   const setPaletteOpen = useApp((s) => s.setPaletteOpen);
   const engine = useApp((s) => s.engine);
@@ -63,6 +70,9 @@ export function App() {
         return;
       }
       if (isTyping() || !engine) return;
+      // Text selected in the chat (or any text the user is selecting) keeps the browser's
+      // own copy / select-all, instead of acting on the canvas.
+      if (mod && (inChatText() || (e.target as Element | null)?.closest?.(".chat-panel"))) return;
 
       const sel = engine.getSelection();
 

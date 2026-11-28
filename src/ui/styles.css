@@ -1491,6 +1491,8 @@ kbd {
   overflow: auto;
 }
 .chat-log {
+  user-select: text;
+  -webkit-user-select: text;
   flex: 1;
   min-height: 120px;
   overflow: auto;
@@ -1985,4 +1987,90 @@ kbd {
   color: var(--text-dim);
   padding: 6px 8px;
   line-height: 1.4;
+}
+
+/* Layout menu (toolbar) */
+.layout-pop {
+  right: 0;
+  left: auto;
+  min-width: 260px;
+}
+.layout-hint {
+  display: block;
+  font-size: 11.5px;
+  color: var(--text-dim);
+  margin-top: 2px;
+}
+.layout-menu {
+  position: relative;
+  -webkit-app-region: no-drag;
+}
+.layout-pop .ins-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+}
+
+/* ── Toolbar groups (tools, insert, view) ── */
+.tool-dropdown,
+.insert-menu,
+.view-menu {
+  position: relative;
+  -webkit-app-region: no-drag;
+}
+.tool-caret {
+  font-size: 9px;
+  margin-left: 2px;
+  opacity: 0.6;
+}
+.tool-pop {
+  left: 0;
+  min-width: 230px;
+}
+.tool-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.tool-glyph {
+  width: 18px;
+  text-align: center;
+}
+.tool-label {
+  flex: 1;
+}
+.tool-item kbd,
+.view-pop kbd {
+  font-size: 11px;
+  color: var(--text-dim);
+}
+.insert-pop {
+  right: 0;
+  left: auto;
+  min-width: 240px;
+  max-height: 62vh;
+  overflow: auto;
+}
+.insert-pop .emo-grid {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 2px;
+  padding: 4px 8px 8px;
+}
+.view-pop {
+  right: 0;
+  left: auto;
+  min-width: 210px;
+}
+.view-pop .ins-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.insert-pop .ins-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
 }
