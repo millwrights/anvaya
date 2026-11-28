@@ -76,7 +76,7 @@ export function ExportMenu() {
 
   const svg = () => {
     if (!engine) return;
-    const markup = engine.exportSVG();
+    const markup = engine.exportSVG(bg);
     downloadBlob(new Blob([markup], { type: "image/svg+xml" }), fname("svg"));
     setOpen(false);
   };

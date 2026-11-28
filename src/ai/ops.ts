@@ -157,7 +157,12 @@ export function applyOps(engine: CanvasEngine, ops: Op[]): ApplyResult {
   const bounds = contentBounds();
   const v = engine.viewportWorld();
   const baseX = bounds ? bounds.maxX + 120 : v.x + v.w / 2;
-  let column = 0;
+  // Every box already on the canvas, plus each new one as it is placed.
+  const occupied: { x: number; y: number; w: number; h: number }[] = doc
+    .allNodes()
+    .filter((n) => n.shape !== "frame")
+    .map((n) => ({ x: n.x, y: n.y, w: n.w, h: n.h }));
+  const GAP = 24;
 
   // Where each new ref should sit: beside the existing node it's linked from.
   const anchorOf = new Map<string, string>();
@@ -186,17 +191,28 @@ export function applyOps(engine: CanvasEngine, ops: Op[]): ApplyResult {
           }
           const icon = op.icon ? ICON_BY_KEY.get(op.icon) : undefined;
           const size = icon ? iconNodeSize(op.label) : { w: 150, h: 64 };
+          // Pick the first spot that doesn't overlap anything already on the canvas
+          // (or placed earlier in this change): beside the anchor, then further out.
           const anchorId = anchorOf.get(op.ref);
           const anchor = anchorId ? doc.getNode(anchorId) : undefined;
-          let x: number, y: number;
+          const candidates: { x: number; y: number }[] = [];
           if (anchor) {
-            x = anchor.x + anchor.w + 100;
-            y = anchor.y + anchor.h / 2 - size.h / 2;
-          } else {
-            x = baseX;
-            y = (bounds ? bounds.minY : v.y + v.h / 2) + column * (size.h + 40);
-            column++;
+            candidates.push(
+              { x: anchor.x + anchor.w + 100, y: anchor.y + anchor.h / 2 - size.h / 2 },
+              { x: anchor.x, y: anchor.y + anchor.h + 60 },
+              { x: anchor.x - size.w - 100, y: anchor.y + anchor.h / 2 - size.h / 2 },
+              { x: anchor.x, y: anchor.y - size.h - 60 },
+            );
           }
+          const top = bounds ? bounds.minY : v.y + v.h / 2;
+          for (let i = 0; i < 60; i++) candidates.push({ x: baseX, y: top + i * (size.h + 40) });
+          const clear = (c: { x: number; y: number }) =>
+            occupied.every(
+              (b) =>
+                !(c.x < b.x + b.w + GAP && c.x + size.w > b.x - GAP && c.y < b.y + b.h + GAP && c.y + size.h > b.y - GAP),
+            );
+          const { x, y } = candidates.find(clear) ?? candidates[candidates.length - 1];
+          occupied.push({ x, y, w: size.w, h: size.h });
           const node: SceneNode = icon
             ? commands.createIcon(icon.svg, x, y, ICON_GLYPH, icon.mono ? iconTint(icon) : undefined, op.label)
             : commands.createNode({ shape: (op.shape ?? "rounded") as NodeShape, x, y, text: op.label });

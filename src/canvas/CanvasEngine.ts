@@ -29,6 +29,8 @@ import { ICON_GLYPH, themedIconInk } from "@/document/icons";
 import { modePreset, renderStyleOf, type RenderStyle } from "@/document/modes";
 import { hashStr, inkColor, ptsAttr, sketchOutline, type Pt } from "@/canvas/sketch";
 import { Camera, type Point } from "@/render/camera";
+import { labelSpot, type Box } from "@/canvas/labelSpot";
+import { wrapLines } from "@/canvas/wrapText";
 
 // The marker/handwriting font stack used for SketchNotes mode (matches the
 // "marker" key in theme.ts FONT_FAMILIES).
@@ -725,12 +727,29 @@ export class CanvasEngine {
   }
 
   /** Render all content to a resolution-independent SVG string. */
-  exportSVG(): string {
+  /**
+   * Vector export. With `background` ("black" | "white") the file is filled with that
+   * background and drawn in its theme, so icon panels and labels match it. Without
+   * it the file is transparent and drops onto any surface.
+   */
+  exportSVG(background?: "black" | "white"): string {
+    const prev = currentTheme();
+    const want: ThemeKey | null =
+      background === undefined ? null : background === "white" ? "light" : "dark";
+    const switched = want !== null && want !== prev;
+    if (want && switched) applyTheme(want);
+    try {
+      return this.renderSVG(background !== undefined);
+    } finally {
+      if (switched) applyTheme(prev);
+    }
+  }
+
+  private renderSVG(filled: boolean): string {
     const b = this.exportBounds();
     const byId = new Map(this.doc.allNodes().map((n) => [n.id, n]));
     const nodes = this.doc.allNodes();
     const out: string[] = [];
-    // No background fill — the SVG is transparent so it drops onto any surface.
     // mind-map branches (behind), then frames, then edges + nodes by z.
     const explicitPairs = this.explicitEdgePairs();
     for (const n of nodes) {
@@ -773,6 +792,11 @@ export class CanvasEngine {
     }
 
     const totalH = b.h + extraH;
+    if (filled) {
+      out.unshift(
+        `<rect x="${b.x}" y="${b.y}" width="${b.w}" height="${totalH}" fill="${hex(theme.canvasBg)}"/>`,
+      );
+    }
     return (
       `<svg xmlns="http://www.w3.org/2000/svg" width="${Math.round(b.w)}" height="${Math.round(totalH)}" ` +
       `viewBox="${b.x} ${b.y} ${b.w} ${totalH}">\n${out.join("\n")}\n</svg>\n`
@@ -854,8 +878,11 @@ export class CanvasEngine {
       const colored = n.src.includes("currentColor") ? n.src.replace(/currentColor/g, fill) : n.src;
       const uri = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(colored);
       const caption = n.text.trim();
+      // Same knockout as the canvas: lines pass beneath the icon and its caption.
+      const kp = caption && this.renderStyle() !== "clean" ? 10 : 2;
+      const knock = `<rect x="${n.x - kp}" y="${n.y - kp}" width="${n.w + kp * 2}" height="${n.h + kp * 2}" rx="8" fill="${hex(theme.canvasBg)}"/>`;
       if (!caption) {
-        return `<image href="${esc(uri)}" x="${n.x}" y="${n.y}" width="${n.w}" height="${n.h}"/>`;
+        return knock + `<image href="${esc(uri)}" x="${n.x}" y="${n.y}" width="${n.w}" height="${n.h}"/>`;
       }
       const glyph = Math.max(16, Math.min(n.w, ICON_GLYPH, n.h - ICON_GLYPH * 0.25));
       const gx = n.x + (n.w - glyph) / 2;
@@ -871,6 +898,7 @@ export class CanvasEngine {
       const capFont = rs === "sketch" ? SKETCH_FONT : "-apple-system, sans-serif";
       const capFill = rs === "sketch" ? inkColor(theme.canvasBg) : theme.text;
       return (
+        knock +
         card +
         `<image href="${esc(uri)}" x="${gx}" y="${n.y}" width="${glyph}" height="${glyph}"/>` +
         `<text x="${n.x + n.w / 2}" y="${cy}" text-anchor="middle" font-family="${esc(capFont)}" ` +
@@ -912,16 +940,17 @@ export class CanvasEngine {
     const anchor = align === "left" ? "start" : align === "right" ? "end" : "middle";
     const pad = 10;
     const x = align === "left" ? n.x + pad : align === "right" ? n.x + n.w - pad : n.x + n.w / 2;
-    const lines = label.split("\n");
+    const rs = this.renderStyle();
+    const family = rs === "sketch" ? SKETCH_FONT : fontStack(s.fontFamily);
+    const weight = s.bold || rs === "infographic" ? 700 : 500;
+    // Wrap to the box like the canvas does (same font), so long text stays inside.
+    const lines = wrapLines(label, n.w - pad * 2, `${weight} ${s.fontSize}px ${family}`);
     const lh = s.fontSize * 1.25;
     const top = n.y + n.h / 2 - ((lines.length - 1) * lh) / 2;
     const deco = [s.underline && "underline", s.strike && "line-through"].filter(Boolean).join(" ");
     const tspans = lines
       .map((ln, i) => `<tspan x="${x}" y="${top + i * lh}">${esc(ln)}</tspan>`)
       .join("");
-    const rs = this.renderStyle();
-    const family = rs === "sketch" ? SKETCH_FONT : fontStack(s.fontFamily);
-    const weight = s.bold || rs === "infographic" ? 700 : 500;
     const fill =
       rs === "sketch" && !n.text.trim() ? inkColor(theme.canvasBg) : readableText(s.textColor, s.fill);
     return (
@@ -971,8 +1000,8 @@ export class CanvasEngine {
     if (arrowStart) parts.push(arrowheadSVG(poly[0], poly[1], color, headLen, halfW, head, width));
 
     if (e.label.trim()) {
-      const mid = poly[Math.floor(poly.length / 2)];
       const w = e.label.length * 6.6 + 10;
+      const mid = labelSpot(poly, w, false, this.labelObstacles(byId));
       parts.push(
         `<rect x="${mid.x - w / 2}" y="${mid.y - 10}" width="${w}" height="20" rx="5" fill="${hex(theme.canvasBg)}" fill-opacity="0.92"/>`,
       );
@@ -1158,6 +1187,13 @@ export class CanvasEngine {
     // In infographic/sketch modes a captioned icon becomes a "card": a panel or a
     // hand-drawn outline framing the glyph + label.
     const rs = this.renderStyle();
+    // Connectors are drawn beneath nodes. An opaque panel in the canvas colour keeps
+    // a line from crossing the icon or its caption (lines end at the panel's edge).
+    // Sketch and infographic captions sit inside a card drawn 8px outside the box.
+    const kp = caption && rs !== "clean" ? 10 : 2;
+    const knock = new Graphics();
+    knock.roundRect(n.x - kp, n.y - kp, n.w + kp * 2, n.h + kp * 2, 8).fill(theme.canvasBg);
+    this.contentLayer.addChild(knock);
     if (caption && rs === "infographic") {
       const accent = this.nodeAccent(n, resolveStyle("icon", n.style));
       const card = new Graphics();
@@ -1538,6 +1574,15 @@ export class CanvasEngine {
     }
   }
 
+  /** Boxes an edge label must not sit on: every shape except frames (backdrops) and freehand ink. */
+  private labelObstacles(byId: Map<string, SceneNode>): Box[] {
+    const out: Box[] = [];
+    byId.forEach((n) => {
+      if (n.shape !== "frame" && n.shape !== "draw") out.push({ x: n.x, y: n.y, w: n.w, h: n.h });
+    });
+    return out;
+  }
+
   private drawEdge(e: SceneEdge, byId: Map<string, SceneNode>) {
     const pts = this.edgePoints(e, byId);
     if (!pts) return;
@@ -1582,9 +1627,11 @@ export class CanvasEngine {
     if (arrowStart) this.arrowhead(g, poly[0], poly[1], color, headLen, halfW, head, width);
     this.contentLayer.addChild(g);
 
+    // Label and ⓘ badge: at the line's middle, or the nearest spot clear of shapes.
+    const hasBadge = edgeHasDetail(e);
+    let t: Text | null = null;
     if (e.label.trim()) {
-      const mid = poly[Math.floor(poly.length / 2)];
-      const t = new Text({
+      t = new Text({
         text: e.label,
         style: new TextStyle({
           fill: rs === "sketch" ? inkColor(theme.canvasBg) : theme.text,
@@ -1594,6 +1641,9 @@ export class CanvasEngine {
       });
       t.resolution = this.textRes();
       t.anchor.set(0.5);
+    }
+    const mid = labelSpot(poly, t ? t.width : 0, hasBadge, this.labelObstacles(byId));
+    if (t) {
       t.position.set(mid.x, mid.y);
       // readable pill behind the label so the line doesn't cross the text
       const pad = 5;
@@ -1604,9 +1654,8 @@ export class CanvasEngine {
       this.contentLayer.addChild(t);
     }
 
-    // Detail badge: a small ⓘ at the midpoint signalling click-to-open detail.
-    if (edgeHasDetail(e)) {
-      const mid = poly[Math.floor(poly.length / 2)];
+    // Detail badge: a small ⓘ under the label signalling click-to-open detail.
+    if (hasBadge) {
       const by = e.label.trim() ? mid.y + 16 : mid.y;
       const r = 8;
       const g2 = new Graphics();
